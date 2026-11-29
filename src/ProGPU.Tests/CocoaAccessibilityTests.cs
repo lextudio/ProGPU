@@ -17,6 +17,17 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void UnregisteredNonZeroHandleIsRejectedWithoutThrowing()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var handle = new NativeWindowHandle(NativeWindowKind.Cocoa, 1, 0, "NSWindow");
+
+        Assert.False(CocoaAccessibility.Detach(handle));
+        Assert.False(CocoaAccessibility.Notify(handle, "element",
+            CocoaAccessibilityNotification.ValueChanged));
+    }
+
+    [Fact]
     public void EligibilityIsolatesThreadAndWindowGates()
     {
         if (!OperatingSystem.IsMacOS()) return;

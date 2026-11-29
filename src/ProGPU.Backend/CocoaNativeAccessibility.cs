@@ -166,7 +166,14 @@ internal static unsafe partial class CocoaNativeAccessibility
             Release(element);
         }
         registration.Elements.Clear();
-        MessageVoid(registration.Overlay, Selector("removeFromSuperview\0"u8));
+
+        // A nonzero handle can outlive its NSWindow. Only touch AppKit while the
+        // window is still in NSApplication's list; otherwise clear our own state
+        // (elements/overlay) without messaging a destroyed view.
+        if (IsLiveApplicationWindow(window.Handle))
+        {
+            MessageVoid(registration.Overlay, Selector("removeFromSuperview\0"u8));
+        }
         Release(registration.Overlay);
         return true;
     }
@@ -1122,6 +1129,21 @@ internal static unsafe partial class CocoaNativeAccessibility
             if (item != 0) MessageVoidObject(array, Selector("addObject:\0"u8), item);
         }
         return array;
+    }
+
+    private static bool IsLiveApplicationWindow(nint window)
+    {
+        try
+        {
+            nint applicationClass = Class("NSApplication\0"u8);
+            if (applicationClass == 0) return false;
+            nint application = Send(applicationClass, "sharedApplication\0"u8);
+            return application != 0 && IsApplicationWindow(application, window);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool IsApplicationWindow(nint application, nint window)
