@@ -11,6 +11,10 @@ internal static class CocoaAccessibilityPolicy
         node.Enabled && node.Role is CocoaAccessibilityRole.Button
             or CocoaAccessibilityRole.CheckBox or CocoaAccessibilityRole.RadioButton
             or CocoaAccessibilityRole.DisclosureTriangle or CocoaAccessibilityRole.MenuItem
+            or CocoaAccessibilityRole.PopUpButton or CocoaAccessibilityRole.ComboBox;
+
+    internal static bool IsShowMenu(in CocoaAccessibilityNode node) =>
+        node.Enabled && node.Role is CocoaAccessibilityRole.ComboBox
             or CocoaAccessibilityRole.PopUpButton;
 
     internal static bool IsRangeRole(in CocoaAccessibilityNode node) =>
@@ -29,6 +33,7 @@ internal static class CocoaAccessibilityPolicy
         action switch
         {
             "AXPress" => IsPressable(node),
+            "AXShowMenu" => IsShowMenu(node),
             "AXIncrement" or "AXDecrement" => IsRangeRole(node),
             "AXScrollToVisible" => true,
             _ => false,

@@ -79,11 +79,38 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void ComboBoxAndPopUpButtonAdvertiseShowMenu()
+    {
+        var combo = Node(CocoaAccessibilityRole.ComboBox);
+        var popup = Node(CocoaAccessibilityRole.PopUpButton);
+        var button = Node(CocoaAccessibilityRole.Button);
+
+        Assert.Contains("AXPress", CocoaNativeAccessibility.ActionNames(combo));
+        Assert.Contains("AXShowMenu", CocoaNativeAccessibility.ActionNames(combo));
+        Assert.Contains("AXShowMenu", CocoaNativeAccessibility.ActionNames(popup));
+        Assert.DoesNotContain("AXShowMenu", CocoaNativeAccessibility.ActionNames(button));
+        Assert.DoesNotContain("AXShowMenu", CocoaNativeAccessibility.ActionNames(Node(CocoaAccessibilityRole.ComboBox, enabled: false)));
+    }
+
+    [Fact]
+    public void ElementClassRegistersShowMenuSelector()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        Assert.True(CocoaNativeAccessibility.ElementRespondsToForTest("accessibilityPerformPress"));
+        Assert.True(CocoaNativeAccessibility.ElementRespondsToForTest("accessibilityPerformShowMenu"));
+        Assert.False(CocoaNativeAccessibility.ElementRespondsToForTest("accessibilityPerformTeleport"));
+    }
+
+    [Fact]
     public void PressIsGatedByRoleAndEnabledState()
     {
         Assert.True(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.Button)));
         Assert.True(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.DisclosureTriangle)));
         Assert.True(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.PopUpButton)));
+        Assert.True(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.ComboBox)));
+        Assert.True(CocoaAccessibilityPolicy.IsShowMenu(Node(CocoaAccessibilityRole.ComboBox)));
+        Assert.True(CocoaAccessibilityPolicy.IsShowMenu(Node(CocoaAccessibilityRole.PopUpButton)));
+        Assert.False(CocoaAccessibilityPolicy.IsShowMenu(Node(CocoaAccessibilityRole.Button)));
         Assert.False(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.Group)));
         Assert.False(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.StaticText)));
         Assert.False(CocoaAccessibilityPolicy.IsPressable(

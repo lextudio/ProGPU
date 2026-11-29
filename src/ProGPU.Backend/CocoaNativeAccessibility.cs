@@ -226,6 +226,7 @@ internal static unsafe partial class CocoaNativeAccessibility
                 type = AllocateClassPair(parent, name, 0);
             if (type == 0) return false;
             if (!AddBoolMethod(type, "accessibilityPerformPress\0"u8, &ElementPerformPress) ||
+                !AddBoolMethod(type, "accessibilityPerformShowMenu\0"u8, &ElementPerformShowMenu) ||
                 !AddBoolMethod(type, "accessibilityPerformIncrement\0"u8, &ElementPerformIncrement) ||
                 !AddBoolMethod(type, "accessibilityPerformDecrement\0"u8, &ElementPerformDecrement) ||
                 !AddBoolArgumentMethod(type, "isAccessibilitySelectorAllowed:\0"u8, &ElementIsSelectorAllowed) ||
@@ -477,7 +478,8 @@ internal static unsafe partial class CocoaNativeAccessibility
             if (node is not { } value) return 0;
             return value.Role is CocoaAccessibilityRole.Button or CocoaAccessibilityRole.TextField
                 or CocoaAccessibilityRole.CheckBox or CocoaAccessibilityRole.RadioButton
-                or CocoaAccessibilityRole.ComboBox or CocoaAccessibilityRole.Slider
+                or CocoaAccessibilityRole.ComboBox or CocoaAccessibilityRole.PopUpButton
+                or CocoaAccessibilityRole.Slider
                 ? CreateOptionalString(value.Label)
                 : 0;
         }
@@ -609,6 +611,7 @@ internal static unsafe partial class CocoaNativeAccessibility
             switch (name)
             {
                 case "AXPress":
+                case "AXShowMenu":
                     _ = PressCore(receiver);
                     break;
                 case "AXIncrement":
@@ -625,6 +628,21 @@ internal static unsafe partial class CocoaNativeAccessibility
         catch
         {
             // Never unwind a managed exception through AppKit.
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ElementPerformShowMenu(nint receiver, nint selector)
+    {
+        try
+        {
+            if (LookupNode(receiver) is not { } node ||
+                !CocoaAccessibilityPolicy.IsShowMenu(node)) return 0;
+            return PressCore(receiver);
+        }
+        catch
+        {
+            return 0;
         }
     }
 
@@ -649,6 +667,8 @@ internal static unsafe partial class CocoaNativeAccessibility
                 return CocoaAccessibilityPolicy.IsRangeRole(node) ? (byte)1 : (byte)0;
             if (candidate == Selector("accessibilityPerformPress\0"u8))
                 return CocoaAccessibilityPolicy.IsPressable(node) ? (byte)1 : (byte)0;
+            if (candidate == Selector("accessibilityPerformShowMenu\0"u8))
+                return CocoaAccessibilityPolicy.IsShowMenu(node) ? (byte)1 : (byte)0;
             // AXScrollToVisible remains available on every published element.
             if (candidate == Selector("accessibilityPerformAction:\0"u8))
                 return 1;
@@ -902,17 +922,37 @@ internal static unsafe partial class CocoaNativeAccessibility
             Refresh(binding.Registration);
             if (!binding.Registration.Nodes.TryGetValue(binding.NodeId, out var node))
                 return CreateEmptyArray();
-            string[] actions = CocoaAccessibilityPolicy.IsPressable(node)
-                ? ["AXPress", "AXScrollToVisible"]
-                : CocoaAccessibilityPolicy.IsRangeRole(node)
-                    ? ["AXIncrement", "AXDecrement", "AXScrollToVisible"]
-                    : ["AXScrollToVisible"];
-            return CreateStringArray(actions);
+            return CreateStringArray(ActionNames(node));
         }
         catch
         {
             return 0;
         }
+    }
+
+    internal static string[] ActionNames(in CocoaAccessibilityNode node)
+    {
+        var actions = new List<string>();
+        if (CocoaAccessibilityPolicy.IsPressable(node)) actions.Add("AXPress");
+        if (CocoaAccessibilityPolicy.IsShowMenu(node)) actions.Add("AXShowMenu");
+        if (CocoaAccessibilityPolicy.IsRangeRole(node))
+        {
+            actions.Add("AXIncrement");
+            actions.Add("AXDecrement");
+        }
+        actions.Add("AXScrollToVisible");
+        return actions.ToArray();
+    }
+
+    /// <summary>Test seam: whether the runtime element class implements a selector.</summary>
+    internal static bool ElementRespondsToForTest(string selectorName)
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        NativeLibrary.TryLoad("/System/Library/Frameworks/AppKit.framework/AppKit", out _);
+        if (!EnsureClasses()) return false;
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(selectorName + "\0");
+        fixed (byte* pointer = utf8)
+            return class_getInstanceMethod(s_elementClass, Selector(new ReadOnlySpan<byte>(pointer, utf8.Length))) != 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -1249,6 +1289,8 @@ internal static unsafe partial class CocoaNativeAccessibility
     [LibraryImport(ObjC, EntryPoint = "object_getClass")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial nint ObjectGetClass(nint instance);
+    [LibraryImport(ObjC)]
+    private static partial nint class_getInstanceMethod(nint cls, nint selector);
     [LibraryImport(ObjC, EntryPoint = "class_getSuperclass")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial nint ClassGetSuperclass(nint type);
