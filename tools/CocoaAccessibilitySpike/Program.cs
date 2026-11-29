@@ -81,6 +81,7 @@ internal static unsafe partial class Program
     {
         internal volatile bool Pressed;
         internal volatile bool LiveRaised;
+        internal volatile bool Expanded;
         private long _revision;
 
         public long Revision => Interlocked.Read(ref _revision);
@@ -97,7 +98,17 @@ internal static unsafe partial class Program
                 Pressed ? "pressed" : "idle", new CocoaAccessibilityFrame(30, 130, 240, 20)),
             new("password", null, CocoaAccessibilityRole.TextField, "Password", "secret",
                 new CocoaAccessibilityFrame(20, 210, 200, 28), IsSecure: true),
+            new("expander", null, CocoaAccessibilityRole.DisclosureTriangle, "More", null,
+                new CocoaAccessibilityFrame(20, 250, 200, 40), IsExpanded: Expanded),
         ];
+
+        public bool TrySetExpanded(string id, bool expanded)
+        {
+            if (id != "expander") return false;
+            Expanded = expanded;
+            Interlocked.Increment(ref _revision);
+            return true;
+        }
 
         public bool PerformPress(string id)
         {
@@ -151,6 +162,12 @@ internal static unsafe partial class Program
         }
     }
 
+    private static nint BooleanConstant(string name)
+    {
+        nint library = NativeLibrary.Load(CoreFoundation);
+        return Marshal.ReadIntPtr(NativeLibrary.GetExport(library, name));
+    }
+
     private static void Check(SpikeSource source, string expectedTitle)
     {
         var failures = new List<string>();
@@ -194,6 +211,29 @@ internal static unsafe partial class Program
         {
             string? value = AttributeString(status, "AXValue");
             if (value != "idle") Fail(failures, $"status before press '{value}'");
+        }
+
+        nint expander = Find(window, "AXDisclosureTriangle", "More", 0);
+        if (expander == 0)
+        {
+            Fail(failures, "expander element missing");
+        }
+        else
+        {
+            if (AXUIElementIsAttributeSettable(expander, CreateCFString("AXExpanded"), out byte settable) != 0 ||
+                settable == 0)
+                Fail(failures, "expander AXExpanded is not settable");
+            if (AXUIElementSetAttributeValue(expander, CreateCFString("AXExpanded"),
+                    BooleanConstant("kCFBooleanTrue")) != 0)
+                Fail(failures, "expander AXExpanded write failed");
+            Wait(() => source.Expanded && AttributeAttributeIsTrue(expander, "AXExpanded"),
+                failures, "expander did not expand after AXExpanded write");
+            if (AXUIElementSetAttributeValue(expander, CreateCFString("AXExpanded"),
+                    BooleanConstant("kCFBooleanFalse")) != 0)
+                Fail(failures, "expander AXExpanded collapse failed");
+            Wait(() => !source.Expanded && !AttributeAttributeIsTrue(expander, "AXExpanded"),
+                failures, "expander did not collapse after AXExpanded write");
+            Console.Error.WriteLine("[client] expander AXExpanded write verified");
         }
 
         nint password = Find(window, "AXTextField", "Password", 0);
@@ -285,6 +325,15 @@ internal static unsafe partial class Program
             Selector("nextEventMatchingMask:untilDate:inMode:dequeue:\0"u8),
             ulong.MaxValue, date, mode, 1);
         if (nativeEvent != 0) SendVoidArgument(application, "sendEvent:\0"u8, nativeEvent);
+    }
+
+    private static bool AttributeAttributeIsTrue(nint element, string name)
+    {
+        nint value = CopyAttribute(element, name);
+        if (value == 0) return false;
+        bool result = CFBooleanGetValue(value) != 0;
+        CFRelease(value);
+        return result;
     }
 
     private static void Wait(Func<bool> condition, List<string> failures, string message)
@@ -601,6 +650,9 @@ internal static unsafe partial class Program
     [LibraryImport(CoreFoundation)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial byte CFNumberGetValue(nint number, int type, out long value);
+    [LibraryImport(CoreFoundation)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial byte CFBooleanGetValue(nint value);
     [LibraryImport(CoreFoundation)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial nint CFRunLoopGetCurrent();

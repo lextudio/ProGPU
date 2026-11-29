@@ -223,6 +223,8 @@ internal static unsafe partial class CocoaNativeAccessibility
                 !AddBoolMethod(type, "isAccessibilityFocused\0"u8, &ElementIsAccessibilityFocused) ||
                 !AddBoolMethod(type, "isAccessibilityEnabled\0"u8, &ElementIsAccessibilityEnabled) ||
                 !AddBoolMethod(type, "isAccessibilitySelected\0"u8, &ElementIsAccessibilitySelected) ||
+                !AddBoolMethod(type, "isAccessibilityExpanded\0"u8, &ElementIsAccessibilityExpanded) ||
+                !AddBoolSetterMethod(type, "setAccessibilityExpanded:\0"u8, &ElementSetAccessibilityExpanded) ||
                 !AddBoolSetterMethod(type, "setAccessibilitySelected:\0"u8, &ElementSetAccessibilitySelected) ||
                 !AddObjectMethod(type, "accessibilitySelectedChildren\0"u8, &ElementAccessibilitySelectedChildren) ||
                 !AddObjectMethod(type, "accessibilityRows\0"u8, &ElementAccessibilityRows) ||
@@ -407,6 +409,8 @@ internal static unsafe partial class CocoaNativeAccessibility
             AppendAttributeName(names, "AXFocused");
             AppendAttributeName(names, "AXEnabled");
             AppendAttributeName(names, "AXSelected");
+            if (LookupNode(receiver) is { } expandNode && CocoaAccessibilityPolicy.IsExpandable(expandNode))
+                AppendAttributeName(names, "AXExpanded");
             AppendAttributeName(names, "AXARIALive");
             _ = Send(names, "autorelease\0"u8);
             return names;
@@ -475,7 +479,15 @@ internal static unsafe partial class CocoaNativeAccessibility
         try
         {
             if (attribute == 0) return 0;
-            if (string.Equals(StringFromNative(attribute), "AXARIALive", StringComparison.Ordinal))
+            string? attributeName = StringFromNative(attribute);
+            if (string.Equals(attributeName, "AXExpanded", StringComparison.Ordinal))
+            {
+                if (LookupNode(receiver) is not { } expandNode) return 0;
+                return CocoaAccessibilityPolicy.ExpandedValue(expandNode) is { } expanded
+                    ? SendBool(Class("NSNumber\0"u8), Selector("numberWithBool:\0"u8), expanded ? (byte)1 : (byte)0)
+                    : 0;
+            }
+            if (string.Equals(attributeName, "AXARIALive", StringComparison.Ordinal))
             {
                 if (LookupNode(receiver) is not { } node) return 0;
                 return node.LiveSetting switch
@@ -620,8 +632,37 @@ internal static unsafe partial class CocoaNativeAccessibility
                 return node.IsFocusable ? (byte)1 : (byte)0;
             if (candidate == Selector("setAccessibilityValue:\0"u8))
                 return CocoaAccessibilityPolicy.IsValueSettable(node) ? (byte)1 : (byte)0;
+            if (candidate == Selector("setAccessibilityExpanded:\0"u8))
+                return CocoaAccessibilityPolicy.IsExpandable(node) ? (byte)1 : (byte)0;
             var super = new ObjcSuper(receiver, ClassGetSuperclass(ObjectGetClass(receiver)));
             return MessageSuperBoolArgument(ref super, selector, candidate);
+        }
+        catch { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ElementIsAccessibilityExpanded(nint receiver, nint selector)
+    {
+        try
+        {
+            return LookupNode(receiver) is { } node &&
+                CocoaAccessibilityPolicy.IsExpandable(node) &&
+                node.IsExpanded == true
+                ? (byte)1 : (byte)0;
+        }
+        catch { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ElementSetAccessibilityExpanded(nint receiver, nint selector, byte value)
+    {
+        try
+        {
+            if (!s_bindings.TryGetValue(receiver, out var binding)) return 0;
+            if (LookupNode(receiver) is not { } node ||
+                !CocoaAccessibilityPolicy.IsExpandable(node)) return 0;
+            return binding.Registration.Source.TrySetExpanded(binding.NodeId, value != 0)
+                ? (byte)1 : (byte)0;
         }
         catch { return 0; }
     }
@@ -736,6 +777,7 @@ internal static unsafe partial class CocoaNativeAccessibility
             if (name == "AXValue")
                 return CocoaAccessibilityPolicy.IsValueSettable(node) ? (byte)1 : (byte)0;
             if (name == "AXFocused") return node.IsFocusable ? (byte)1 : (byte)0;
+            if (name == "AXExpanded") return CocoaAccessibilityPolicy.IsExpandable(node) ? (byte)1 : (byte)0;
             return 0;
         }
         catch { return 0; }
@@ -748,9 +790,17 @@ internal static unsafe partial class CocoaNativeAccessibility
         try
         {
             if (value == 0 || attribute == 0 || !s_bindings.TryGetValue(receiver, out var binding)) return;
-            if (LookupNode(receiver) is not { } setNode ||
-                !CocoaAccessibilityPolicy.IsValueSettable(setNode)) return;
+            if (LookupNode(receiver) is not { } setNode) return;
             string? attributeName = StringFromNative(attribute);
+            if (string.Equals(attributeName, "AXExpanded", StringComparison.Ordinal))
+            {
+                if (!CocoaAccessibilityPolicy.IsExpandable(setNode)) return;
+                if (!IsKindOfClass(value, "NSNumber")) return;
+                bool expanded = MessageBool(value, Selector("boolValue\0"u8)) != 0;
+                _ = binding.Registration.Source.TrySetExpanded(binding.NodeId, expanded);
+                return;
+            }
+            if (!CocoaAccessibilityPolicy.IsValueSettable(setNode)) return;
             if (!string.Equals(attributeName, "AXValue", StringComparison.Ordinal)) return;
             string? text = StringFromNative(value);
             if (text != null) binding.Registration.Source.TrySetValue(binding.NodeId, text);
@@ -1013,6 +1063,16 @@ internal static unsafe partial class CocoaNativeAccessibility
     private static bool Contains(CocoaMenuRect frame, double x, double y) =>
         x >= frame.X && x < frame.X + frame.Width && y >= frame.Y && y < frame.Y + frame.Height;
 
+    private static bool IsKindOfClass(nint instance, string className) =>
+        instance != 0 && MessageBoolArgument(instance, Selector("isKindOfClass:\0"u8),
+            CreateClassName(className)) != 0;
+
+    private static nint CreateClassName(string className)
+    {
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(className + "\0");
+        fixed (byte* value = utf8) return objc_getClass(value);
+    }
+
     private static string? StringFromNative(nint native)
     {
         if (native == 0) return null;
@@ -1142,6 +1202,12 @@ internal static unsafe partial class CocoaNativeAccessibility
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial nint SendInt(nint receiver, nint selector, int value);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial nint SendBool(nint receiver, nint selector, byte value);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial byte MessageBool(nint receiver, nint selector);
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial nint MessageIntegerObject(nint receiver, nint selector, nint argument);
