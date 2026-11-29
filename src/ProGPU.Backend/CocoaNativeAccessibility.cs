@@ -28,7 +28,7 @@ internal static unsafe partial class CocoaNativeAccessibility
     private static readonly Dictionary<nint, nint> s_windowOverlays = new();
     private static readonly Dictionary<nint, ElementBinding> s_bindings = new();
 
-    private sealed class Registration(nint window, nint overlay, ICocoaAccessibilitySource source)
+    internal sealed class Registration(nint window, nint overlay, ICocoaAccessibilitySource source)
     {
         internal nint Window { get; } = window;
         internal nint Overlay { get; } = overlay;
@@ -39,6 +39,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         internal bool SnapshotValid;
         internal Dictionary<string, CocoaAccessibilityNode> Nodes { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, List<string>> Children { get; } = new(StringComparer.Ordinal);
+        internal bool ClientEnumerated;
     }
 
     private readonly record struct ElementBinding(Registration Registration, string NodeId);
@@ -94,6 +95,16 @@ internal static unsafe partial class CocoaNativeAccessibility
             !s_registrations.TryGetValue(overlay, out var registration))
             return false;
 
+        // No accessibility client has touched this tree yet: posting would only
+        // materialise elements nobody observes, and the forced snapshot rebuild
+        // below would walk the whole tree on every key press. An explicit flag is
+        // used because Elements is also empty after a refresh that legitimately
+        // publishes no nodes (cleared list) and the same client must keep
+        // receiving later notifications. Announcements stay unconditional because
+        // they read the post-change node text.
+        if (!ShouldPostNotification(registration.ClientEnumerated, notification))
+            return false;
+
         // Announcements must read the post-change snapshot, not a cached one.
         Refresh(registration, force: true);
         bool hasNode = registration.Nodes.TryGetValue(elementId, out var node);
@@ -117,6 +128,10 @@ internal static unsafe partial class CocoaNativeAccessibility
         Trace($"notify {elementId} {NotificationName(notification)}");
         return true;
     }
+
+    internal static bool ShouldPostNotification(
+        bool clientEnumerated, CocoaAccessibilityNotification notification) =>
+        clientEnumerated || notification == CocoaAccessibilityNotification.LiveRegionChanged;
 
     private static void PostAnnouncement(Registration registration, CocoaAccessibilityNode node)
     {
@@ -383,6 +398,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         try
         {
             if (!s_registrations.TryGetValue(receiver, out var registration)) return 0;
+            registration.ClientEnumerated = true;
             Refresh(registration, propertyRead: false);
             nint best = 0;
             double bestArea = double.MaxValue;
@@ -929,7 +945,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         return now >= builtAt && now - builtAt < 250;
     }
 
-    private static void Refresh(Registration registration, bool propertyRead = true, bool force = false)
+    internal static void Refresh(Registration registration, bool propertyRead = true, bool force = false)
     {
         long revision = registration.Source.Revision;
         if (IsSnapshotFresh(registration.SnapshotValid, revision, registration.Revision,
@@ -982,6 +998,7 @@ internal static unsafe partial class CocoaNativeAccessibility
     private static nint BuildChildArray(Registration registration, string? parentId, nint parentElement,
         bool selectedOnly = false)
     {
+        registration.ClientEnumerated = true;
         nint array = CreateEmptyArray();
         string key = parentId ?? string.Empty;
         if (!registration.Children.TryGetValue(key, out var children)) return array;
@@ -999,6 +1016,7 @@ internal static unsafe partial class CocoaNativeAccessibility
     private static CocoaAccessibilityNode? LookupNode(nint element)
     {
         if (!s_bindings.TryGetValue(element, out var binding)) return null;
+        binding.Registration.ClientEnumerated = true;
         Trace($"lookup enter {binding.NodeId}");
         Refresh(binding.Registration);
         Trace($"lookup exit {binding.NodeId}");
