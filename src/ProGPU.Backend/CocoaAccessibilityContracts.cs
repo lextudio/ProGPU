@@ -121,7 +121,9 @@ public interface ICocoaAccessibilitySource
 
     /// <summary>
     /// Monotonic change revision for snapshot caching. Must advance whenever the tree
-    /// or any published value changes; the host caches while it is unchanged.
+    /// or any published value changes; the host caches while it is unchanged. Property
+    /// reads rebuild at most once per 250 ms so property-only changes are picked up;
+    /// structural reads only rebuild when this value advances.
     /// </summary>
     long Revision { get; }
 

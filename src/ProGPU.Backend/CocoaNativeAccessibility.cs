@@ -35,6 +35,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         internal ICocoaAccessibilitySource Source { get; } = source;
         internal Dictionary<string, nint> Elements { get; } = new(StringComparer.Ordinal);
         internal long Revision { get; set; } = -1;
+        internal long BuiltAtMilliseconds;
         internal bool SnapshotValid;
         internal Dictionary<string, CocoaAccessibilityNode> Nodes { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, List<string>> Children { get; } = new(StringComparer.Ordinal);
@@ -94,7 +95,7 @@ internal static unsafe partial class CocoaNativeAccessibility
             return false;
 
         // Announcements must read the post-change snapshot, not a cached one.
-        Refresh(registration);
+        Refresh(registration, force: true);
         bool hasNode = registration.Nodes.TryGetValue(elementId, out var node);
         bool hasElement = registration.Elements.TryGetValue(elementId, out nint element);
         if (!hasElement)
@@ -358,7 +359,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         {
             Trace("view.children enter");
             if (!s_registrations.TryGetValue(receiver, out var registration)) return 0;
-            Refresh(registration);
+            Refresh(registration, propertyRead: false);
             nint result = BuildChildArray(registration, parentId: null, parentElement: receiver);
             Trace("view.children exit");
             return result;
@@ -375,7 +376,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         try
         {
             if (!s_registrations.TryGetValue(receiver, out var registration)) return 0;
-            Refresh(registration);
+            Refresh(registration, propertyRead: false);
             nint best = 0;
             double bestArea = double.MaxValue;
             foreach (var node in registration.Nodes.Values)
@@ -707,7 +708,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         try
         {
             if (!s_bindings.TryGetValue(receiver, out var binding)) return CreateEmptyArray();
-            Refresh(binding.Registration);
+            Refresh(binding.Registration, propertyRead: false);
             return BuildChildArray(binding.Registration, binding.NodeId, receiver, selectedOnly);
         }
         catch { return CreateEmptyArray(); }
@@ -898,7 +899,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         {
             if (!s_bindings.TryGetValue(receiver, out var binding)) return 0;
             Trace($"element.children enter {binding.NodeId}");
-            Refresh(binding.Registration);
+            Refresh(binding.Registration, propertyRead: false);
             nint result = BuildChildArray(binding.Registration, binding.NodeId, receiver);
             Trace($"element.children exit {binding.NodeId}");
             return result;
@@ -909,10 +910,24 @@ internal static unsafe partial class CocoaNativeAccessibility
         }
     }
 
-    private static void Refresh(Registration registration)
+    internal static bool IsSnapshotFresh(bool valid, long revision, long cachedRevision,
+        long builtAt, long now, bool propertyRead, bool force = false)
+    {
+        if (force || !valid || revision != cachedRevision) return false;
+        // Property-only changes may not raise a subscribed event, so property reads
+        // rebuild at most once per 250 ms. Structural reads (children/hit test) stay
+        // revision-driven to avoid rebuilding the graph on every tree walk.
+        if (!propertyRead) return true;
+        // Guard a non-monotonic/restarted clock: treat it as stale, never fresh.
+        return now >= builtAt && now - builtAt < 250;
+    }
+
+    private static void Refresh(Registration registration, bool propertyRead = true, bool force = false)
     {
         long revision = registration.Source.Revision;
-        if (registration.SnapshotValid && revision == registration.Revision) return;
+        if (IsSnapshotFresh(registration.SnapshotValid, revision, registration.Revision,
+                registration.BuiltAtMilliseconds, Environment.TickCount64, propertyRead, force))
+            return;
 
         IReadOnlyList<CocoaAccessibilityNode> nodes = registration.Source.CreateNodes();
         registration.Nodes.Clear();
@@ -953,6 +968,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         }
 
         registration.Revision = revision;
+        registration.BuiltAtMilliseconds = Environment.TickCount64;
         registration.SnapshotValid = true;
     }
 
