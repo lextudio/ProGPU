@@ -96,6 +96,52 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void SnapshotFreshnessUsesRevisionAndPropertyBound()
+    {
+        Assert.True(CocoaNativeAccessibility.IsSnapshotFresh(true, 1, 1, 1000, 1249, true));
+        Assert.False(CocoaNativeAccessibility.IsSnapshotFresh(true, 1, 1, 1000, 1250, true));
+        Assert.True(CocoaNativeAccessibility.IsSnapshotFresh(true, 1, 1, 1000, 5000, false));
+        Assert.False(CocoaNativeAccessibility.IsSnapshotFresh(true, 2, 1, 1000, 1100, false));
+        Assert.False(CocoaNativeAccessibility.IsSnapshotFresh(false, 1, 1, 1000, 1100, true));
+        Assert.False(CocoaNativeAccessibility.IsSnapshotFresh(true, 1, 1, 1000, 1001, true, force: true));
+        Assert.False(CocoaNativeAccessibility.IsSnapshotFresh(true, 1, 1, 1000, 999, true));
+    }
+
+    [Fact]
+    public void StructuralAccessibilityReadsSkipPropertyRefresh()
+    {
+        string? source = FindSource("src/ProGPU.Backend/CocoaNativeAccessibility.cs");
+        Assert.NotNull(source);
+        string text = File.ReadAllText(source!);
+
+        AssertStructuralRead(text, "private static nint ViewAccessibilityChildren");
+        AssertStructuralRead(text, "private static nint ViewAccessibilityHitTest");
+        AssertStructuralRead(text, "private static nint ElementAccessibilityChildren");
+        AssertStructuralRead(text, "private static nint BuildChildElements");
+    }
+
+    private static void AssertStructuralRead(string text, string signature)
+    {
+        int index = text.IndexOf(signature, StringComparison.Ordinal);
+        Assert.True(index >= 0, $"missing {signature}");
+        string body = text[index..];
+        int next = body.IndexOf("private static", 10, StringComparison.Ordinal);
+        if (next > 0) body = body[..next];
+        Assert.Contains("propertyRead: false", body, StringComparison.Ordinal);
+    }
+
+    private static string? FindSource(string relativePath)
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
+             directory != null; directory = directory.Parent)
+        {
+            string candidate = Path.Combine(directory.FullName, relativePath);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    [Fact]
     public void ExpandedStateIsOnlyAdvertisedForExpandableNodes()
     {
         Assert.True(CocoaAccessibilityPolicy.IsExpandable(
