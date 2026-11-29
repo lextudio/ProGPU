@@ -70,7 +70,8 @@ public readonly record struct CocoaAccessibilityNode(
     string? HelpText = null,
     int HeadingLevel = 0,
     int LiveSetting = 0,
-    bool IsFocusable = false);
+    bool IsFocusable = false,
+    bool? IsExpanded = null);
 
 /// <summary>Live change notification kinds published by the native bridge.</summary>
 public enum CocoaAccessibilityNotification
@@ -114,6 +115,9 @@ public interface ICocoaAccessibilitySource
 
     /// <summary>Selects or deselects a selection-item element.</summary>
     bool TrySetSelected(string id, bool selected) => false;
+
+    /// <summary>Expands or collapses an expandable element.</summary>
+    bool TrySetExpanded(string id, bool expanded) => false;
 
     /// <summary>
     /// Monotonic change revision for snapshot caching. Must advance whenever the tree

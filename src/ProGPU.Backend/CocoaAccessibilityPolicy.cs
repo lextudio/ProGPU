@@ -34,6 +34,11 @@ internal static class CocoaAccessibilityPolicy
             _ => false,
         };
 
+    internal static bool IsExpandable(in CocoaAccessibilityNode node) =>
+        node.Enabled && node.IsExpanded.HasValue;
+
+    internal static bool? ExpandedValue(in CocoaAccessibilityNode node) => node.IsExpanded;
+
     internal static bool IsHeading(in CocoaAccessibilityNode node) =>
         node.Role == CocoaAccessibilityRole.Header && node.HeadingLevel > 0;
 

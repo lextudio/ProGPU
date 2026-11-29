@@ -96,6 +96,28 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void ExpandedStateIsOnlyAdvertisedForExpandableNodes()
+    {
+        Assert.True(CocoaAccessibilityPolicy.IsExpandable(
+            Node(CocoaAccessibilityRole.DisclosureTriangle, expanded: false)));
+        Assert.True(CocoaAccessibilityPolicy.IsExpandable(
+            Node(CocoaAccessibilityRole.TreeItem, expanded: true)));
+        Assert.False(CocoaAccessibilityPolicy.IsExpandable(
+            Node(CocoaAccessibilityRole.TextField)));
+        Assert.False(CocoaAccessibilityPolicy.IsExpandable(
+            Node(CocoaAccessibilityRole.Group)));
+        Assert.False(CocoaAccessibilityPolicy.IsExpandable(
+            Node(CocoaAccessibilityRole.DisclosureTriangle, enabled: false, expanded: false)));
+
+        Assert.Null(CocoaAccessibilityPolicy.ExpandedValue(
+            Node(CocoaAccessibilityRole.TextField)));
+        Assert.False(CocoaAccessibilityPolicy.ExpandedValue(
+            Node(CocoaAccessibilityRole.DisclosureTriangle, expanded: false)));
+        Assert.True(CocoaAccessibilityPolicy.ExpandedValue(
+            Node(CocoaAccessibilityRole.TreeItem, expanded: true)));
+    }
+
+    [Fact]
     public void SecureValuesAreRedactedAndHeadingsCarryLevels()
     {
         var secure = Node(CocoaAccessibilityRole.TextField, value: "secret", secure: true);
@@ -110,10 +132,11 @@ public sealed class CocoaAccessibilityTests
     }
 
     private static CocoaAccessibilityNode Node(CocoaAccessibilityRole role, bool enabled = true,
-        string? value = null, bool secure = false, int headingLevel = 0) =>
+        string? value = null, bool secure = false, int headingLevel = 0, bool? expanded = null) =>
         new("id", null, role, "label", value, default, enabled, secure,
             SelectionStart: -1, SelectionLength: 0, IsFocused: false, IsSelected: false,
-            HelpText: null, HeadingLevel: headingLevel, LiveSetting: 0, IsFocusable: false);
+            HelpText: null, HeadingLevel: headingLevel, LiveSetting: 0, IsFocusable: false,
+            IsExpanded: expanded);
 
     private sealed class EmptySource : ICocoaAccessibilitySource
     {
