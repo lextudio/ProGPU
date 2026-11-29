@@ -28,6 +28,34 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void ClientEnumeratedFlagSurvivesARefreshThatPublishesNoNodes()
+    {
+        var registration = new CocoaNativeAccessibility.Registration(0, 0, new EmptySource())
+        {
+            ClientEnumerated = true,
+        };
+
+        CocoaNativeAccessibility.Refresh(registration, force: true);
+
+        Assert.True(registration.ClientEnumerated);
+        Assert.Empty(registration.Nodes);
+    }
+
+    [Theory]
+    [InlineData(false, CocoaAccessibilityNotification.ValueChanged, false)]
+    [InlineData(false, CocoaAccessibilityNotification.FocusedElementChanged, false)]
+    [InlineData(false, CocoaAccessibilityNotification.LayoutChanged, false)]
+    [InlineData(false, CocoaAccessibilityNotification.LiveRegionChanged, true)]
+    [InlineData(true, CocoaAccessibilityNotification.ValueChanged, true)]
+    [InlineData(true, CocoaAccessibilityNotification.LiveRegionChanged, true)]
+    public void NotificationSuppressionRequiresAClientThatEnumerated(
+        bool clientEnumerated, CocoaAccessibilityNotification notification, bool expected)
+    {
+        Assert.Equal(expected,
+            CocoaNativeAccessibility.ShouldPostNotification(clientEnumerated, notification));
+    }
+
+    [Fact]
     public void EligibilityIsolatesThreadAndWindowGates()
     {
         if (!OperatingSystem.IsMacOS()) return;
