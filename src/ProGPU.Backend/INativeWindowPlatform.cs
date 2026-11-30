@@ -33,6 +33,8 @@ internal interface INativeWindowPlatform : IDisposable
     bool SetWindowShadow(bool enabled);
     bool TryBeginMove(NativeWindowPoint pointer);
     bool TryBeginResize(NativeResizeEdge edge, NativeWindowPoint pointer);
+
+    bool TrySetMessageHook(NativeWindowMessageHook? hook) => false;
 }
 
 internal static class NativeWindowPlatformFactory

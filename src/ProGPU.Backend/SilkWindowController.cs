@@ -15,6 +15,7 @@ public sealed class SilkWindowController : IDisposable
     private SilkWindowController? _ownerController;
     private bool _inputAllowed = true;
     private NativeWindowModalHint? _modalHint;
+    private readonly NativeWindowMessageHookState _messageHookState = new();
 
     public SilkWindowController(IWindow window)
     {
@@ -23,6 +24,21 @@ public sealed class SilkWindowController : IDisposable
     }
 
     public bool IsAttached => _platform != null;
+    public bool IsMessageHookInstalled =>
+        _platform != null && _messageHookState.Hook != null;
+
+    /// <summary>
+    /// Installs a native message hook on the window procedure. The hook is retained until the
+    /// platform exists, so it can be installed during window creation.
+    /// </summary>
+    public bool TrySetNativeMessageHook(NativeWindowMessageHook? hook)
+    {
+        ThrowIfDisposed();
+        if (Environment.CurrentManagedThreadId != _threadId) return false;
+        Func<NativeWindowMessageHook?, bool>? install =
+            _platform == null ? null : _platform.TrySetMessageHook;
+        return _messageHookState.Set(hook, install);
+    }
     public NativeWindowHandle Handle => _platform?.Handle ?? ResolvePendingHandle();
     public bool IsEnabled => _state.Enabled;
     public NativeWindowCapabilities Capabilities =>
@@ -102,6 +118,12 @@ public sealed class SilkWindowController : IDisposable
         }
 
         _platform = NativeWindowPlatformFactory.Create(_window);
+        if (_messageHookState.Hook is { } pendingHook &&
+            !_messageHookState.Set(pendingHook, _platform.TrySetMessageHook))
+        {
+            System.Diagnostics.Trace.TraceError(
+                "The platform rejected the retained native message hook.");
+        }
         ApplyAll();
         return true;
     }

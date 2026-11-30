@@ -276,3 +276,56 @@ internal readonly record struct NativeWindowState(
         Parent: NativeWindowHandle.Empty,
         IsPopup: false);
 }
+
+/// <summary>
+/// Optional native-window message hook used by hosts that need to expose a platform
+/// provider through the window procedure (for example UIA's WM_GETOBJECT).
+/// Returning true consumes the message and supplies the result.
+/// </summary>
+public delegate bool NativeWindowMessageHook(
+    nint hwnd, uint message, nint wParam, nint lParam, out nint result);
+
+internal static class NativeWindowMessageHookDispatch
+{
+    internal static bool TryInvoke(
+        NativeWindowMessageHook? hook,
+        nint hwnd,
+        uint message,
+        nint wParam,
+        nint lParam,
+        out nint result)
+    {
+        result = 0;
+        if (hook == null) return false;
+        try
+        {
+            return hook(hwnd, message, wParam, lParam, out result);
+        }
+        catch
+        {
+            // A host hook must never unwind through the native window procedure.
+            result = 0;
+            return false;
+        }
+    }
+}
+
+internal sealed class NativeWindowMessageHookState
+{
+    internal NativeWindowMessageHook? Hook { get; private set; }
+
+    internal bool Set(
+        NativeWindowMessageHook? hook,
+        Func<NativeWindowMessageHook?, bool>? install)
+    {
+        if (install == null)
+        {
+            Hook = hook;
+            return true;
+        }
+
+        bool accepted = install(hook);
+        Hook = accepted ? hook : null;
+        return accepted;
+    }
+}
