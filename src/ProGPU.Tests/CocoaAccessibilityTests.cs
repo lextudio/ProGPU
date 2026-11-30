@@ -42,6 +42,17 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void LayoutChangedUsesChildrenOrTarget()
+    {
+        var registration = new CocoaNativeAccessibility.Registration(0, 0, new EmptySource());
+        registration.Children["ax1"] = ["ax2", "ax3"];
+        Assert.Equal(["ax2", "ax3"],
+            CocoaNativeAccessibility.LayoutChangedElementIds(registration, "ax1"));
+        Assert.Equal(["ax9"],
+            CocoaNativeAccessibility.LayoutChangedElementIds(registration, "ax9"));
+    }
+
+    [Fact]
     public void MenuRoleMapsToAppKitMenu()
     {
         Assert.Equal("AXMenu", CocoaNativeAccessibility.RoleStringForTest(
