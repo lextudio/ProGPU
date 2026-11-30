@@ -18,6 +18,8 @@ internal unsafe class GlfwNativeWindowPlatform : INativeWindowPlatform
         GlfwWindow = (WindowHandle*)(window.Native?.Glfw ?? window.Handle);
     }
 
+    public virtual bool TrySetMessageHook(NativeWindowMessageHook? hook) => false;
+
     public virtual NativeWindowHandle Handle => ResolveHandle(Window);
     public virtual NativeWindowCapabilities Capabilities => NativeWindowCapabilities.ForKind(Handle.Kind);
     public virtual bool RequiresManagedDecorations => false;
