@@ -153,6 +153,45 @@ internal static unsafe partial class CocoaNativeAccessibility
             CreateString("AXAnnouncementRequested"), dictionary);
     }
 
+    internal static nint EnsureElementForTest(
+        Registration registration, CocoaAccessibilityNode node) => EnsureElement(registration, node);
+
+    internal static nint TitleUIElementForTest(nint element) => TitleUIElementCore(element);
+
+    internal static bool AttributeNamesContainForTest(nint element, string name)
+    {
+        nint names = AttributeNamesCore(element);
+        if (names == 0) return false;
+        nint value = CreateString(name);
+        return value != 0 &&
+            MessageBoolArgument(names, Selector("containsObject:\0"u8), value) != 0;
+    }
+
+    internal static bool HasResolvedTitleUIElement(
+        Registration registration, in CocoaAccessibilityNode node)
+    {
+        if (!HasTitleUIElement(node) ||
+            !registration.Nodes.TryGetValue(node.LabelledBy!, out var label)) return false;
+
+        // AppKit derives the inverse title relation; a cycle would be an endless graph.
+        string? current = label.LabelledBy;
+        int depth = 0;
+        while (!string.IsNullOrEmpty(current) && depth++ < 16)
+        {
+            if (string.Equals(current, node.Id, StringComparison.Ordinal)) return false;
+            if (!registration.Nodes.TryGetValue(current, out var next)) return true;
+            current = next.LabelledBy;
+        }
+        return string.IsNullOrEmpty(current);
+    }
+
+    internal static bool HasTitleUIElement(in CocoaAccessibilityNode node) =>
+        !string.IsNullOrEmpty(node.LabelledBy) &&
+        !string.Equals(node.LabelledBy, node.Id, StringComparison.Ordinal);
+
+    internal static string NotificationNameForTest(CocoaAccessibilityNotification notification) =>
+        NotificationName(notification);
+
     private static string NotificationName(CocoaAccessibilityNotification notification) => notification switch
     {
         CocoaAccessibilityNotification.ValueChanged => "AXValueChanged",
@@ -162,6 +201,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         CocoaAccessibilityNotification.RowExpanded => "AXRowExpanded",
         CocoaAccessibilityNotification.RowCollapsed => "AXRowCollapsed",
         CocoaAccessibilityNotification.LiveRegionChanged => "AXLiveRegionChanged",
+        CocoaAccessibilityNotification.TitleChanged => "AXTitleChanged",
         _ => "AXLayoutChanged",
     };
 
@@ -235,6 +275,7 @@ internal static unsafe partial class CocoaNativeAccessibility
                 !AddObjectMethod(type, "accessibilityRole\0"u8, &ElementAccessibilityRole) ||
                 !AddObjectMethod(type, "accessibilityLabel\0"u8, &ElementAccessibilityLabel) ||
                 !AddObjectMethod(type, "accessibilityTitle\0"u8, &ElementAccessibilityTitle) ||
+                !AddObjectMethod(type, "accessibilityTitleUIElement\0"u8, &ElementAccessibilityTitleUIElement) ||
                 !AddObjectMethod(type, "accessibilityValue\0"u8, &ElementAccessibilityValue) ||
                 !AddObjectMethod(type, "accessibilityIdentifier\0"u8, &ElementAccessibilityIdentifier) ||
                 !AddObjectMethod(type, "accessibilitySubrole\0"u8, &ElementAccessibilitySubrole) ||
@@ -421,14 +462,17 @@ internal static unsafe partial class CocoaNativeAccessibility
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static nint ElementAccessibilityAttributeNames(nint receiver, nint selector)
+    private static nint ElementAccessibilityAttributeNames(nint receiver, nint selector) =>
+        AttributeNamesCore(receiver);
+
+    private static nint AttributeNamesCore(nint receiver)
     {
         try
         {
             // AppKit's default attribute list omits BOOL getters added at runtime, so
             // clients never see AXFocused/AXEnabled. Append them to the role's list.
             var super = new ObjcSuper(receiver, ClassGetSuperclass(ObjectGetClass(receiver)));
-            nint baseNames = MessageSuperObject(ref super, selector);
+            nint baseNames = MessageSuperObject(ref super, Selector("accessibilityAttributeNames\0"u8));
             nint names = Send(baseNames, "mutableCopy\0"u8);
             if (names == 0) return baseNames;
             AppendAttributeName(names, "AXFocused");
@@ -437,6 +481,10 @@ internal static unsafe partial class CocoaNativeAccessibility
             if (LookupNode(receiver) is { } expandNode && CocoaAccessibilityPolicy.IsExpandable(expandNode))
                 AppendAttributeName(names, "AXExpanded");
             AppendAttributeName(names, "AXARIALive");
+            if (LookupNode(receiver) is { } titleNode &&
+                s_bindings.TryGetValue(receiver, out var titleBinding) &&
+                HasResolvedTitleUIElement(titleBinding.Registration, titleNode))
+                AppendAttributeName(names, "AXTitleUIElement");
             _ = Send(names, "autorelease\0"u8);
             return names;
         }
@@ -513,6 +561,8 @@ internal static unsafe partial class CocoaNativeAccessibility
                     ? SendBool(Class("NSNumber\0"u8), Selector("numberWithBool:\0"u8), expanded ? (byte)1 : (byte)0)
                     : 0;
             }
+            if (string.Equals(attributeName, "AXTitleUIElement", StringComparison.Ordinal))
+                return TitleUIElementCore(receiver);
             if (string.Equals(attributeName, "AXARIALive", StringComparison.Ordinal))
             {
                 if (LookupNode(receiver) is not { } node) return 0;
@@ -533,6 +583,25 @@ internal static unsafe partial class CocoaNativeAccessibility
     private static nint ElementAccessibilityHelp(nint receiver, nint selector)
     {
         try { return CreateOptionalString(LookupNode(receiver)?.HelpText); }
+        catch { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint ElementAccessibilityTitleUIElement(nint receiver, nint selector) =>
+        TitleUIElementCore(receiver);
+
+    private static nint TitleUIElementCore(nint receiver)
+    {
+        try
+        {
+            if (!s_bindings.TryGetValue(receiver, out var binding)) return 0;
+            Refresh(binding.Registration);
+            if (!binding.Registration.Nodes.TryGetValue(binding.NodeId, out var node) ||
+                !HasResolvedTitleUIElement(binding.Registration, node)) return 0;
+            return binding.Registration.Nodes.TryGetValue(node.LabelledBy!, out var label)
+                ? EnsureElement(binding.Registration, label)
+                : 0;
+        }
         catch { return 0; }
     }
 
@@ -678,6 +747,11 @@ internal static unsafe partial class CocoaNativeAccessibility
                 return CocoaAccessibilityPolicy.IsValueSettable(node) ? (byte)1 : (byte)0;
             if (candidate == Selector("setAccessibilityExpanded:\0"u8))
                 return CocoaAccessibilityPolicy.IsExpandable(node) ? (byte)1 : (byte)0;
+            if (candidate == Selector("accessibilityTitleUIElement\0"u8))
+                return s_bindings.TryGetValue(receiver, out var titleBinding) &&
+                       HasResolvedTitleUIElement(titleBinding.Registration, node)
+                    ? (byte)1
+                    : (byte)0;
             var super = new ObjcSuper(receiver, ClassGetSuperclass(ObjectGetClass(receiver)));
             return MessageSuperBoolArgument(ref super, selector, candidate);
         }
