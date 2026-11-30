@@ -189,6 +189,8 @@ internal static unsafe partial class CocoaNativeAccessibility
         !string.IsNullOrEmpty(node.LabelledBy) &&
         !string.Equals(node.LabelledBy, node.Id, StringComparison.Ordinal);
 
+    internal static string RoleStringForTest(CocoaAccessibilityRole role) => RoleString(role);
+
     internal static string NotificationNameForTest(CocoaAccessibilityNotification notification) =>
         NotificationName(notification);
 
@@ -1212,6 +1214,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         CocoaAccessibilityRole.StatusBar => "AXGroup",
         CocoaAccessibilityRole.TitleBar => "AXGroup",
         CocoaAccessibilityRole.MenuBar => "AXMenuBar",
+        CocoaAccessibilityRole.Menu => "AXMenu",
         _ => "AXGroup",
     };
 

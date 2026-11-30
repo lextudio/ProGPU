@@ -42,6 +42,13 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void MenuRoleMapsToAppKitMenu()
+    {
+        Assert.Equal("AXMenu", CocoaNativeAccessibility.RoleStringForTest(
+            CocoaAccessibilityRole.Menu));
+    }
+
+    [Fact]
     public void TitleChangedMapsToAppKitNotification()
     {
         Assert.Equal("AXTitleChanged", CocoaNativeAccessibility.NotificationNameForTest(
