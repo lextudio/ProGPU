@@ -39,6 +39,7 @@ public enum CocoaAccessibilityRole
     StatusBar,
     TitleBar,
     MenuBar,
+    Menu,
 }
 
 /// <summary>
