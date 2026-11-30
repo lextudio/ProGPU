@@ -71,7 +71,8 @@ public readonly record struct CocoaAccessibilityNode(
     int HeadingLevel = 0,
     int LiveSetting = 0,
     bool IsFocusable = false,
-    bool? IsExpanded = null);
+    bool? IsExpanded = null,
+    string? LabelledBy = null);
 
 /// <summary>Live change notification kinds published by the native bridge.</summary>
 public enum CocoaAccessibilityNotification
@@ -83,6 +84,7 @@ public enum CocoaAccessibilityNotification
     RowExpanded,
     RowCollapsed,
     LiveRegionChanged,
+    TitleChanged,
 }
 
 /// <summary>

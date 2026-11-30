@@ -41,6 +41,52 @@ public sealed class CocoaAccessibilityTests
         Assert.Empty(registration.Nodes);
     }
 
+    [Fact]
+    public void TitleChangedMapsToAppKitNotification()
+    {
+        Assert.Equal("AXTitleChanged", CocoaNativeAccessibility.NotificationNameForTest(
+            CocoaAccessibilityNotification.TitleChanged));
+    }
+
+    [Fact]
+    public void TitleUIElementAttributeIsGatedByReceivableResolution()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        Assert.True(CocoaNativeAccessibility.ElementRespondsToForTest("accessibilityPerformPress"));
+        var source = new NodeSource();
+        var node = Node(CocoaAccessibilityRole.Button) with { Id = "ax1", LabelledBy = "ax2" };
+        source.Add(node);
+        var registration = new CocoaNativeAccessibility.Registration(0, 0, source);
+        nint element = CocoaNativeAccessibility.EnsureElementForTest(registration, node);
+        Assert.NotEqual(0, element);
+        Assert.False(CocoaNativeAccessibility.AttributeNamesContainForTest(element, "AXTitleUIElement"));
+        Assert.Equal(0, CocoaNativeAccessibility.TitleUIElementForTest(element));
+
+        source.Add(Node(CocoaAccessibilityRole.StaticText) with { Id = "ax2" });
+        Assert.True(CocoaNativeAccessibility.AttributeNamesContainForTest(element, "AXTitleUIElement"));
+        Assert.NotEqual(0, CocoaNativeAccessibility.TitleUIElementForTest(element));
+
+        // A mutual pair must not advertise a cyclic title relation.
+        source.Replace(Node(CocoaAccessibilityRole.StaticText) with { Id = "ax2", LabelledBy = "ax1" });
+        Assert.False(CocoaNativeAccessibility.AttributeNamesContainForTest(element, "AXTitleUIElement"));
+        Assert.Equal(0, CocoaNativeAccessibility.TitleUIElementForTest(element));
+    }
+
+    [Fact]
+    public void TitleUIElementPredicateRejectsEmptyAndSelfReferences()
+    {
+        Assert.False(CocoaNativeAccessibility.HasTitleUIElement(Node(CocoaAccessibilityRole.Button)));
+        var self = Node(CocoaAccessibilityRole.Button) with { LabelledBy = "id" };
+        Assert.False(CocoaNativeAccessibility.HasTitleUIElement(self));
+        var label = Node(CocoaAccessibilityRole.Button) with { LabelledBy = "ax9" };
+        Assert.True(CocoaNativeAccessibility.HasTitleUIElement(label));
+
+        var registration = new CocoaNativeAccessibility.Registration(0, 0, new EmptySource());
+        Assert.False(CocoaNativeAccessibility.HasResolvedTitleUIElement(registration, label));
+        registration.Nodes["ax9"] = label with { Id = "ax9", LabelledBy = null };
+        Assert.True(CocoaNativeAccessibility.HasResolvedTitleUIElement(registration, label));
+    }
+
     [Theory]
     [InlineData(false, CocoaAccessibilityNotification.ValueChanged, false)]
     [InlineData(false, CocoaAccessibilityNotification.FocusedElementChanged, false)]
@@ -98,6 +144,7 @@ public sealed class CocoaAccessibilityTests
         if (!OperatingSystem.IsMacOS()) return;
         Assert.True(CocoaNativeAccessibility.ElementRespondsToForTest("accessibilityPerformPress"));
         Assert.True(CocoaNativeAccessibility.ElementRespondsToForTest("accessibilityPerformShowMenu"));
+        Assert.True(CocoaNativeAccessibility.ElementRespondsToForTest("accessibilityTitleUIElement"));
         Assert.False(CocoaNativeAccessibility.ElementRespondsToForTest("accessibilityPerformTeleport"));
     }
 
@@ -249,6 +296,27 @@ public sealed class CocoaAccessibilityTests
             SelectionStart: -1, SelectionLength: 0, IsFocused: false, IsSelected: false,
             HelpText: null, HeadingLevel: headingLevel, LiveSetting: 0, IsFocusable: false,
             IsExpanded: expanded);
+
+    private sealed class NodeSource : ICocoaAccessibilitySource
+    {
+        private long _revision;
+        internal List<CocoaAccessibilityNode> Nodes { get; } = [];
+        public long Revision => _revision;
+        internal void Add(CocoaAccessibilityNode node)
+        {
+            Nodes.Add(node);
+            _revision++;
+        }
+        internal void Replace(CocoaAccessibilityNode node)
+        {
+            int index = Nodes.FindIndex(existing => existing.Id == node.Id);
+            if (index >= 0) Nodes[index] = node;
+            else Nodes.Add(node);
+            _revision++;
+        }
+        public IReadOnlyList<CocoaAccessibilityNode> CreateNodes() => Nodes;
+        public bool PerformPress(string id) => false;
+    }
 
     private sealed class EmptySource : ICocoaAccessibilitySource
     {
