@@ -120,7 +120,14 @@ internal static unsafe partial class CocoaNativeAccessibility
 
         nint name = CreateString(NotificationName(notification));
         if (name == 0) return false;
-        PostAccessibilityNotification(element, name);
+        if (notification == CocoaAccessibilityNotification.LayoutChanged && hasNode)
+        {
+            PostLayoutChanged(registration, node, element, name);
+        }
+        else
+        {
+            PostAccessibilityNotification(element, name);
+        }
         if (notification == CocoaAccessibilityNotification.LiveRegionChanged && hasNode)
         {
             PostAnnouncement(registration, node);
@@ -132,6 +139,42 @@ internal static unsafe partial class CocoaNativeAccessibility
     internal static bool ShouldPostNotification(
         bool clientEnumerated, CocoaAccessibilityNotification notification) =>
         clientEnumerated || notification == CocoaAccessibilityNotification.LiveRegionChanged;
+
+    private static void PostLayoutChanged(
+        Registration registration, CocoaAccessibilityNode node, nint element, nint name)
+    {
+        IReadOnlyList<string> changedIds = LayoutChangedElementIds(registration, node.Id);
+        nint changed = CreateEmptyArray();
+        foreach (string id in changedIds)
+        {
+            if (!registration.Nodes.TryGetValue(id, out var changedNode)) continue;
+            nint changedElement = EnsureElement(registration, changedNode);
+            if (changedElement != 0)
+                MessageVoidObject(changed, Selector("addObject:\0"u8), changedElement);
+        }
+
+        nint dictionary = Send(Class("NSMutableDictionary\0"u8), "dictionary\0"u8);
+        if (dictionary == 0)
+        {
+            PostAccessibilityNotification(element, name);
+            return;
+        }
+
+        nint key = CreateString("AXUIElementsKey");
+        if (key != 0)
+            MessageVoidObjectObject(dictionary, Selector("setObject:forKey:\0"u8), changed, key);
+        PostAccessibilityNotificationWithUserInfo(element, name, dictionary);
+    }
+
+    /// <summary>
+    /// Elements that changed for an AXLayoutChanged notification: the published children of the
+    /// target, or the target when it has no children (Avalonia's changed-set shape).
+    /// </summary>
+    internal static IReadOnlyList<string> LayoutChangedElementIds(
+        Registration registration, string id) =>
+        registration.Children.TryGetValue(id, out var children) && children.Count > 0
+            ? children
+            : [id];
 
     private static void PostAnnouncement(Registration registration, CocoaAccessibilityNode node)
     {
