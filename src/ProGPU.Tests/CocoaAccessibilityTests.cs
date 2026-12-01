@@ -184,6 +184,74 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void RowIndexAndDisclosureLevelFollowTheStructure()
+    {
+        var nodes = new Dictionary<string, CocoaAccessibilityNode>
+        {
+            ["table"] = Node(CocoaAccessibilityRole.Table) with { Id = "table" },
+            ["head"] = Node(CocoaAccessibilityRole.Button) with { Id = "head", ParentId = "table" },
+            ["r0"] = Node(CocoaAccessibilityRole.ListItem) with { Id = "r0", ParentId = "table" },
+            ["r1"] = Node(CocoaAccessibilityRole.ListItem) with { Id = "r1", ParentId = "table" },
+            ["t0"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "t0", ParentId = null },
+            ["t1"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "t1", ParentId = "t0" },
+            ["t2"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "t2", ParentId = "t1" },
+            ["loopA"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "loopA", ParentId = "loopB" },
+            ["loopB"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "loopB", ParentId = "loopA" },
+        };
+        var children = new Dictionary<string, List<string>>
+        {
+            ["table"] = ["head", "r0", "r1"],
+        };
+
+        Assert.Equal(0, CocoaAccessibilityPolicy.RowIndex("r0", nodes, children));
+        Assert.Equal(1, CocoaAccessibilityPolicy.RowIndex("r1", nodes, children));
+        Assert.Equal(-1, CocoaAccessibilityPolicy.RowIndex("head", nodes, children));
+        Assert.Equal(-1, CocoaAccessibilityPolicy.RowIndex("missing", nodes, children));
+        Assert.Equal(0, CocoaAccessibilityPolicy.DisclosureLevel("t0", nodes));
+        Assert.Equal(2, CocoaAccessibilityPolicy.DisclosureLevel("t2", nodes));
+        Assert.Equal(0, CocoaAccessibilityPolicy.DisclosureLevel("r0", nodes));
+        Assert.True(CocoaAccessibilityPolicy.DisclosureLevel("loopA", nodes) <= 256);
+        Assert.Equal("AXRow", CocoaNativeAccessibility.RoleStringForTest(CocoaAccessibilityRole.TreeItem));
+    }
+
+    [Fact]
+    public void RowQueriesExcludeChromeAndAdvertiseStructureAttributes()
+    {
+        var header = Node(CocoaAccessibilityRole.Button);
+        var row = Node(CocoaAccessibilityRole.ListItem);
+        var selectedRow = row with { IsSelected = true };
+        var cell = Node(CocoaAccessibilityRole.Cell) with { IsSelected = true };
+        Assert.False(CocoaAccessibilityPolicy.IncludeChild(header, selectedOnly: false, rowsOnly: true));
+        Assert.True(CocoaAccessibilityPolicy.IncludeChild(row, selectedOnly: false, rowsOnly: true));
+        Assert.False(CocoaAccessibilityPolicy.IncludeChild(row, selectedOnly: true, rowsOnly: true));
+        Assert.True(CocoaAccessibilityPolicy.IncludeChild(selectedRow, selectedOnly: true, rowsOnly: true));
+        Assert.False(CocoaAccessibilityPolicy.IncludeChild(cell, selectedOnly: true, rowsOnly: true));
+        Assert.True(CocoaAccessibilityPolicy.IncludeChild(cell, selectedOnly: true, rowsOnly: false));
+
+        Assert.Equal(["AXRows", "AXSelectedRows"],
+            CocoaAccessibilityPolicy.StructureAttributeNames(Node(CocoaAccessibilityRole.Table)));
+        Assert.Equal(["AXIndex"],
+            CocoaAccessibilityPolicy.StructureAttributeNames(row));
+        Assert.Empty(CocoaAccessibilityPolicy.StructureAttributeNames(header));
+        Assert.Equal(["AXIndex", "AXDisclosureLevel"],
+            CocoaAccessibilityPolicy.StructureAttributeNames(Node(CocoaAccessibilityRole.TreeItem)));
+        Assert.Equal(["AXIndex", "AXDisclosureLevel", "AXDisclosing"],
+            CocoaAccessibilityPolicy.StructureAttributeNames(
+                Node(CocoaAccessibilityRole.TreeItem, expanded: true)));
+
+        Assert.Equal("AXOutlineRow", CocoaAccessibilityPolicy.SubroleString(Node(CocoaAccessibilityRole.TreeItem)));
+        Assert.Equal("AXTableRow", CocoaAccessibilityPolicy.SubroleString(row));
+        Assert.Null(CocoaAccessibilityPolicy.SubroleString(header));
+
+        var orphan = new Dictionary<string, CocoaAccessibilityNode>
+        {
+            ["o"] = Node(CocoaAccessibilityRole.ListItem) with { Id = "o", ParentId = "gone" },
+        };
+        Assert.Equal(-1, CocoaAccessibilityPolicy.RowIndex("o", orphan,
+            new Dictionary<string, List<string>>()));
+    }
+
+    [Fact]
     public void RangeRolesAndValueSettabilityAreRoleAccurate()
     {
         Assert.True(CocoaAccessibilityPolicy.IsRangeRole(Node(CocoaAccessibilityRole.Slider)));

@@ -338,6 +338,9 @@ internal static unsafe partial class CocoaNativeAccessibility
                 !AddBoolSetterMethod(type, "setAccessibilitySelected:\0"u8, &ElementSetAccessibilitySelected) ||
                 !AddObjectMethod(type, "accessibilitySelectedChildren\0"u8, &ElementAccessibilitySelectedChildren) ||
                 !AddObjectMethod(type, "accessibilityRows\0"u8, &ElementAccessibilityRows) ||
+                !AddObjectMethod(type, "accessibilitySelectedRows\0"u8, &ElementAccessibilitySelectedRows) ||
+                !AddIntegerMethod(type, "accessibilityIndex\0"u8, &ElementAccessibilityIndex) ||
+                !AddIntegerMethod(type, "accessibilityDisclosureLevel\0"u8, &ElementAccessibilityDisclosureLevel) ||
                 !AddObjectMethod(type, "accessibilityCells\0"u8, &ElementAccessibilityCells) ||
                 !AddBoolSetterMethod(type, "setAccessibilityFocused:\0"u8, &ElementSetAccessibilityFocused) ||
                 !AddVoidObjectMethod(type, "setAccessibilityValue:\0"u8, &ElementSetAccessibilityValue) ||
@@ -526,6 +529,11 @@ internal static unsafe partial class CocoaNativeAccessibility
             if (LookupNode(receiver) is { } expandNode && CocoaAccessibilityPolicy.IsExpandable(expandNode))
                 AppendAttributeName(names, "AXExpanded");
             AppendAttributeName(names, "AXARIALive");
+            if (LookupNode(receiver) is { } structureNode)
+            {
+                foreach (string structureName in CocoaAccessibilityPolicy.StructureAttributeNames(structureNode))
+                    AppendAttributeName(names, structureName);
+            }
             if (LookupNode(receiver) is { } titleNode &&
                 s_bindings.TryGetValue(receiver, out var titleBinding) &&
                 HasResolvedTitleUIElement(titleBinding.Registration, titleNode))
@@ -608,6 +616,28 @@ internal static unsafe partial class CocoaNativeAccessibility
             }
             if (string.Equals(attributeName, "AXTitleUIElement", StringComparison.Ordinal))
                 return TitleUIElementCore(receiver);
+            if (string.Equals(attributeName, "AXRows", StringComparison.Ordinal))
+                return BuildChildElements(receiver, selectedOnly: false, rowsOnly: true);
+            if (string.Equals(attributeName, "AXSelectedRows", StringComparison.Ordinal))
+                return BuildChildElements(receiver, selectedOnly: true, rowsOnly: true);
+            if (string.Equals(attributeName, "AXIndex", StringComparison.Ordinal) ||
+                string.Equals(attributeName, "AXDisclosureLevel", StringComparison.Ordinal))
+            {
+                if (!s_bindings.TryGetValue(receiver, out var indexBinding)) return 0;
+                Refresh(indexBinding.Registration, propertyRead: false);
+                int number = attributeName == "AXIndex"
+                    ? CocoaAccessibilityPolicy.RowIndex(indexBinding.NodeId,
+                        indexBinding.Registration.Nodes, indexBinding.Registration.Children)
+                    : CocoaAccessibilityPolicy.DisclosureLevel(indexBinding.NodeId, indexBinding.Registration.Nodes);
+                return number < 0 ? 0 : SendInt(Class("NSNumber\0"u8), Selector("numberWithInt:\0"u8), number);
+            }
+            if (string.Equals(attributeName, "AXDisclosing", StringComparison.Ordinal))
+            {
+                if (LookupNode(receiver) is not { Role: CocoaAccessibilityRole.TreeItem } disclosingNode) return 0;
+                return CocoaAccessibilityPolicy.ExpandedValue(disclosingNode) is { } disclosing
+                    ? SendBool(Class("NSNumber\0"u8), Selector("numberWithBool:\0"u8), disclosing ? (byte)1 : (byte)0)
+                    : 0;
+            }
             if (string.Equals(attributeName, "AXARIALive", StringComparison.Ordinal))
             {
                 if (LookupNode(receiver) is not { } node) return 0;
@@ -666,13 +696,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         try
         {
             if (LookupNode(receiver) is not { } node) return 0;
-            if (node.IsSecure) return CreateString("AXSecureTextField");
-            return node.Role switch
-            {
-                CocoaAccessibilityRole.List => CreateString("AXContentList"),
-                CocoaAccessibilityRole.ListItem => CreateString("AXTableRow"),
-                _ => 0,
-            };
+            return CocoaAccessibilityPolicy.SubroleString(node) is { } subrole ? CreateString(subrole) : 0;
         }
         catch { return 0; }
     }
@@ -857,21 +881,53 @@ internal static unsafe partial class CocoaNativeAccessibility
     private static nint ElementAccessibilitySelectedChildren(nint receiver, nint selector) =>
         BuildChildElements(receiver, selectedOnly: true);
 
+    // Rows are the row-role children only; header buttons and other chrome are not rows.
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static nint ElementAccessibilityRows(nint receiver, nint selector) =>
-        BuildChildElements(receiver, selectedOnly: false);
+        BuildChildElements(receiver, selectedOnly: false, rowsOnly: true);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint ElementAccessibilitySelectedRows(nint receiver, nint selector) =>
+        BuildChildElements(receiver, selectedOnly: true, rowsOnly: true);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint ElementAccessibilityIndex(nint receiver, nint selector)
+    {
+        try
+        {
+            if (!s_bindings.TryGetValue(receiver, out var binding)) return 0;
+            Refresh(binding.Registration, propertyRead: false);
+            int index = CocoaAccessibilityPolicy.RowIndex(binding.NodeId,
+                binding.Registration.Nodes, binding.Registration.Children);
+            // NSNotFound when the row's siblings are unavailable, never a bogus index 0.
+            return index < 0 ? nint.MaxValue : index;
+        }
+        catch { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint ElementAccessibilityDisclosureLevel(nint receiver, nint selector)
+    {
+        try
+        {
+            if (!s_bindings.TryGetValue(receiver, out var binding)) return 0;
+            Refresh(binding.Registration, propertyRead: false);
+            return CocoaAccessibilityPolicy.DisclosureLevel(binding.NodeId, binding.Registration.Nodes);
+        }
+        catch { return 0; }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static nint ElementAccessibilityCells(nint receiver, nint selector) =>
         BuildChildElements(receiver, selectedOnly: false);
 
-    private static nint BuildChildElements(nint receiver, bool selectedOnly)
+    private static nint BuildChildElements(nint receiver, bool selectedOnly, bool rowsOnly = false)
     {
         try
         {
             if (!s_bindings.TryGetValue(receiver, out var binding)) return CreateEmptyArray();
             Refresh(binding.Registration, propertyRead: false);
-            return BuildChildArray(binding.Registration, binding.NodeId, receiver, selectedOnly);
+            return BuildChildArray(binding.Registration, binding.NodeId, receiver, selectedOnly, rowsOnly);
         }
         catch { return CreateEmptyArray(); }
     }
@@ -1155,7 +1211,7 @@ internal static unsafe partial class CocoaNativeAccessibility
     }
 
     private static nint BuildChildArray(Registration registration, string? parentId, nint parentElement,
-        bool selectedOnly = false)
+        bool selectedOnly = false, bool rowsOnly = false)
     {
         registration.ClientEnumerated = true;
         nint array = CreateEmptyArray();
@@ -1164,7 +1220,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         foreach (string id in children)
         {
             if (!registration.Nodes.TryGetValue(id, out var node)) continue;
-            if (selectedOnly && !node.IsSelected) continue;
+            if (!CocoaAccessibilityPolicy.IncludeChild(node, selectedOnly, rowsOnly)) continue;
             nint element = EnsureElement(registration, node);
             if (element == 0) continue;
             MessageVoidObject(array, Selector("addObject:\0"u8), element);
@@ -1242,7 +1298,7 @@ internal static unsafe partial class CocoaNativeAccessibility
         CocoaAccessibilityRole.TabGroup => "AXTabGroup",
         CocoaAccessibilityRole.TabItem => "AXRadioButton",
         CocoaAccessibilityRole.Tree => "AXOutline",
-        CocoaAccessibilityRole.TreeItem => "AXCell",
+        CocoaAccessibilityRole.TreeItem => "AXRow",
         CocoaAccessibilityRole.Table => "AXTable",
         CocoaAccessibilityRole.Cell => "AXCell",
         CocoaAccessibilityRole.ScrollArea => "AXScrollArea",
