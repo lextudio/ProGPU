@@ -252,6 +252,53 @@ public sealed class CocoaAccessibilityTests
     }
 
     [Fact]
+    public void OutlineRowsAreFlattenedAndTablesStayDirect()
+    {
+        var nodes = new Dictionary<string, CocoaAccessibilityNode>
+        {
+            ["tree"] = Node(CocoaAccessibilityRole.Tree) with { Id = "tree" },
+            ["a"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "a", ParentId = "tree" },
+            ["a1"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "a1", ParentId = "a", IsSelected = true },
+            ["b"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "b", ParentId = "tree" },
+            ["table"] = Node(CocoaAccessibilityRole.Table) with { Id = "table" },
+            ["r"] = Node(CocoaAccessibilityRole.ListItem) with { Id = "r", ParentId = "table" },
+            ["rcell"] = Node(CocoaAccessibilityRole.Cell) with { Id = "rcell", ParentId = "r" },
+        };
+        var children = new Dictionary<string, List<string>>
+        {
+            ["tree"] = ["a", "b"],
+            ["a"] = ["a1"],
+            ["table"] = ["r"],
+            ["r"] = ["rcell"],
+        };
+
+        Assert.Equal(["a", "a1", "b"], CocoaAccessibilityPolicy.RowIds("tree", nodes, children, false));
+        Assert.Equal(["a1"], CocoaAccessibilityPolicy.RowIds("tree", nodes, children, true));
+        Assert.Equal(["r"], CocoaAccessibilityPolicy.RowIds("table", nodes, children, false));
+        Assert.Empty(CocoaAccessibilityPolicy.RowIds("missing", nodes, children, false));
+
+        var loop = new Dictionary<string, CocoaAccessibilityNode>
+        {
+            ["tree"] = Node(CocoaAccessibilityRole.Tree) with { Id = "tree" },
+            ["x"] = Node(CocoaAccessibilityRole.TreeItem) with { Id = "x", ParentId = "tree" },
+        };
+        var loopChildren = new Dictionary<string, List<string>>
+        {
+            ["tree"] = ["x"],
+            ["x"] = ["x"],
+        };
+        Assert.Equal(["x"], CocoaAccessibilityPolicy.RowIds("tree", loop, loopChildren, false));
+
+        var duplicate = new Dictionary<string, List<string>> { ["tree"] = ["a", "a", "b"] };
+        Assert.Equal(["a", "b"], CocoaAccessibilityPolicy.RowIds("tree", nodes, duplicate, false));
+
+        // AXIndex follows the flat visible order for outline rows.
+        Assert.Equal(0, CocoaAccessibilityPolicy.RowIndex("a", nodes, children));
+        Assert.Equal(1, CocoaAccessibilityPolicy.RowIndex("a1", nodes, children));
+        Assert.Equal(2, CocoaAccessibilityPolicy.RowIndex("b", nodes, children));
+    }
+
+    [Fact]
     public void RangeRolesAndValueSettabilityAreRoleAccurate()
     {
         Assert.True(CocoaAccessibilityPolicy.IsRangeRole(Node(CocoaAccessibilityRole.Slider)));

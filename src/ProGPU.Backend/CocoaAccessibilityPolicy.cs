@@ -49,13 +49,27 @@ internal static class CocoaAccessibilityPolicy
         node.Role is CocoaAccessibilityRole.ListItem or CocoaAccessibilityRole.TreeItem;
 
     /// <summary>
-    /// Zero-based position of <paramref name="id"/> among its row siblings, or -1 when the
-    /// node is not a row. Non-row siblings (headers, cells) do not count, matching AXIndex.
+    /// Zero-based position of <paramref name="id"/> among its row siblings (table/list) or in the
+    /// flattened visible row order (outline), or -1 when it is not a row or its container is
+    /// unavailable. Non-row siblings (headers, cells) do not count, matching AXIndex.
     /// </summary>
     internal static int RowIndex(string id, IReadOnlyDictionary<string, CocoaAccessibilityNode> nodes,
         IReadOnlyDictionary<string, List<string>> children)
     {
         if (!nodes.TryGetValue(id, out var node) || !IsRowRole(node)) return -1;
+        if (node.Role == CocoaAccessibilityRole.TreeItem)
+        {
+            // Outline rows are indexed in the flat visible order AXRows reports.
+            string? ancestor = node.ParentId;
+            for (int guard = 0; ancestor != null && guard < 256; guard++)
+            {
+                if (!nodes.TryGetValue(ancestor, out var candidate)) return -1;
+                if (candidate.Role == CocoaAccessibilityRole.Tree)
+                    return RowIds(ancestor, nodes, children, selectedOnly: false).IndexOf(id);
+                ancestor = candidate.ParentId;
+            }
+            return -1;
+        }
         if (!children.TryGetValue(node.ParentId ?? string.Empty, out var siblings)) return -1;
         int index = 0;
         foreach (string siblingId in siblings)
@@ -82,6 +96,39 @@ internal static class CocoaAccessibilityPolicy
             parent = ancestor.ParentId;
         }
         return level;
+    }
+
+    /// <summary>
+    /// Ids a rows query returns for <paramref name="parentId"/>. A table or list reports its
+    /// direct row children; an outline reports every row beneath it, depth first, because
+    /// published tree items are nested under their parents (collapsed branches are not
+    /// published) and clients navigate the flat visible row list.
+    /// </summary>
+    internal static List<string> RowIds(string parentId,
+        IReadOnlyDictionary<string, CocoaAccessibilityNode> nodes,
+        IReadOnlyDictionary<string, List<string>> children, bool selectedOnly)
+    {
+        var result = new List<string>();
+        bool flatten = nodes.TryGetValue(parentId, out var parent) &&
+            parent.Role == CocoaAccessibilityRole.Tree;
+        // Each row is published once even when a child list repeats or loops.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        CollectRows(parentId, nodes, children, selectedOnly, flatten, 0, result, seen);
+        return result;
+    }
+
+    private static void CollectRows(string parentId,
+        IReadOnlyDictionary<string, CocoaAccessibilityNode> nodes,
+        IReadOnlyDictionary<string, List<string>> children, bool selectedOnly, bool recurse,
+        int depth, List<string> result, HashSet<string> seen)
+    {
+        if (depth > 64 || !children.TryGetValue(parentId, out var ids)) return;
+        foreach (string id in ids)
+        {
+            if (!nodes.TryGetValue(id, out var node) || !seen.Add(id)) continue;
+            if (IncludeChild(node, selectedOnly, rowsOnly: true)) result.Add(id);
+            if (recurse) CollectRows(id, nodes, children, selectedOnly, true, depth + 1, result, seen);
+        }
     }
 
     /// <summary>Whether a child belongs in a rows/selected-rows/selected-children query.</summary>

@@ -1216,6 +1216,18 @@ internal static unsafe partial class CocoaNativeAccessibility
         registration.ClientEnumerated = true;
         nint array = CreateEmptyArray();
         string key = parentId ?? string.Empty;
+        if (rowsOnly)
+        {
+            foreach (string rowId in CocoaAccessibilityPolicy.RowIds(
+                         key, registration.Nodes, registration.Children, selectedOnly))
+            {
+                if (!registration.Nodes.TryGetValue(rowId, out var rowNode)) continue;
+                nint rowElement = EnsureElement(registration, rowNode);
+                if (rowElement != 0)
+                    MessageVoidObject(array, Selector("addObject:\0"u8), rowElement);
+            }
+            return array;
+        }
         if (!registration.Children.TryGetValue(key, out var children)) return array;
         foreach (string id in children)
         {
