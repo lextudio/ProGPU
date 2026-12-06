@@ -75,13 +75,16 @@ public sealed class PathAtlasExactRecoveryTests
         Assert.True(atlas.CapacityExceeded);
 
         Stopwatch stopwatch = Stopwatch.StartNew();
-        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(atlas.ResetForRenderRetry);
+        atlas.ResetForRenderRetry();
         stopwatch.Stop();
 
         Assert.True(atlas.LastExactRecoveryBudgetExceeded);
         Assert.Equal(250_000, atlas.LastExactRecoveryCandidateCount);
         Assert.Equal(924, atlas.LastExactRecoveryNodeCount);
-        Assert.Contains("250000 candidates", exception.Message, StringComparison.Ordinal);
+        // The budget-exhausted set no longer terminates the frame: the paths that
+        // fit are kept and the rest are left without coverage.
+        Assert.True(atlas.OverflowPathSkipCount > 0);
+        Assert.False(atlas.CapacityExceeded);
         Assert.True(
             stopwatch.Elapsed < TimeSpan.FromSeconds(5),
             $"Budgeted exact recovery should terminate promptly; elapsed {stopwatch.Elapsed}.");

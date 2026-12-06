@@ -434,6 +434,10 @@ public unsafe class PathAtlas : IDisposable
     public uint AtlasHeight => _atlasHeight;
     public uint AtlasSize => Math.Max(_atlasWidth, _atlasHeight);
     public uint MaxAtlasSize => _maxAtlasSize;
+    /// <summary>Paths whose raster exceeds <see cref="MaxAtlasSize"/> and were left without atlas coverage.</summary>
+    public long OversizedPathSkipCount { get; private set; }
+    /// <summary>Live paths left without coverage because the maximum atlas could not hold the whole frame.</summary>
+    public long OverflowPathSkipCount { get; private set; }
     public ulong TextureRevision { get; private set; }
     public int CachedPathCount => _paths.Count;
     public int CachedPathStorageCapacity => _paths.EnsureCapacity(0);
@@ -2054,10 +2058,33 @@ public unsafe class PathAtlas : IDisposable
                 ? $"; exact recovery exhausted its deterministic work budget after " +
                     $"{LastExactRecoveryNodeCount} nodes and {LastExactRecoveryCandidateCount} candidates"
                 : string.Empty;
-            throw new InvalidOperationException(
-                $"PathAtlas could not deterministically pack the live path set in the configured " +
-                $"{_atlasWidth}x{_atlasHeight} atlas after multi-strategy retry packing " +
-                $"({retryPaths.Count} live paths{exactSearchStatus}).");
+
+            // Atlas pressure must not terminate the frame. Keep the largest set of
+            // the smallest live paths that the maximum atlas can hold and leave the
+            // rest without coverage for this frame (they are drawn again once a
+            // later recovery or eviction makes room).
+            packed = TryPackLargestRecoverableSubset(
+                retryPaths,
+                out packedAtlasWidth,
+                out packedAtlasHeight,
+                out placements,
+                out freeRectangles,
+                out ordering,
+                out heuristic,
+                out int overflowCount);
+            if (!packed)
+            {
+                throw new InvalidOperationException(
+                    $"PathAtlas could not deterministically pack the live path set in the configured " +
+                    $"{_atlasWidth}x{_atlasHeight} atlas after multi-strategy retry packing " +
+                    $"({retryPaths.Count} live paths{exactSearchStatus}).");
+            }
+
+            OverflowPathSkipCount += overflowCount;
+            ProGpuVectorDiagnostics.WriteLine(
+                $"[PathAtlas] Warning: {overflowCount} of {retryPaths.Count} live paths do not fit the " +
+                $"{packedAtlasWidth}x{packedAtlasHeight} maximum atlas{exactSearchStatus}; " +
+                "drawing the frame without their coverage.");
         }
 
         ResetCachedPaths();
@@ -2076,6 +2103,26 @@ public unsafe class PathAtlas : IDisposable
             PathInfo info = retryPath.Info;
             if (retryPath.Width == 0 || retryPath.Height == 0)
             {
+                if (info.Width != 0 || info.Height != 0)
+                {
+                    // An overflow path: drop coordinates that the reset invalidated
+                    // but keep its raster size so a later recovery can place it.
+                    // retryPath keeps the raster origin that TryResolveRasterRectangle
+                    // read from the placed entry (MinX/MinY = CreatePlacedPathInfo's xStart/yStart).
+                    info.RetryWidth = info.Width;
+                    info.RetryHeight = info.Height;
+                    info.RetryXStart = retryPath.XStart;
+                    info.RetryYStart = retryPath.YStart;
+                    info.X = 0;
+                    info.Y = 0;
+                    info.Width = 0;
+                    info.Height = 0;
+                    info.TexCoordMin = Vector2.Zero;
+                    info.TexCoordMax = Vector2.Zero;
+                    info.MinX = 0f;
+                    info.MinY = 0f;
+                }
+
                 info.LastUsedFrame = _frameNumber;
                 _paths[info.Key] = info;
                 continue;
@@ -2097,6 +2144,89 @@ public unsafe class PathAtlas : IDisposable
         ProGpuVectorDiagnostics.WriteLine(
             $"[PathAtlas] Deterministically packed {retryPaths.Count} live paths for render retry " +
             $"using {ordering}/{heuristic}, with {freeRectangles.Count} free rectangles remaining.");
+    }
+
+    private bool TryPackLargestRecoverableSubset(
+        List<RetryPath> paths,
+        out uint packedAtlasWidth,
+        out uint packedAtlasHeight,
+        out List<RetryPlacement> placements,
+        out List<AtlasFreeRectangle> freeRectangles,
+        out RetryPathOrdering ordering,
+        out RecoveryPlacementHeuristic heuristic,
+        out int overflowCount)
+    {
+        // Preserve the diagnostics of the failed full-set search.
+        int exactNodes = LastExactRecoveryNodeCount;
+        int exactCandidates = LastExactRecoveryCandidateCount;
+        bool exactBudgetExceeded = LastExactRecoveryBudgetExceeded;
+
+        packedAtlasWidth = _maxAtlasSize;
+        packedAtlasHeight = _maxAtlasSize;
+        List<RetryPath> bySize = new(paths);
+        bySize.Sort(static (left, right) =>
+        {
+            ulong leftArea = (ulong)left.Width * left.Height;
+            ulong rightArea = (ulong)right.Width * right.Height;
+            return leftArea.CompareTo(rightArea);
+        });
+
+        // Binary search the longest packable prefix of the smallest paths; the
+        // empty prefix always packs, so this terminates with a valid placement.
+        int low = 0;
+        int high = bySize.Count;
+        placements = new List<RetryPlacement>();
+        freeRectangles = new List<AtlasFreeRectangle>();
+        ordering = default;
+        heuristic = default;
+        bool found = false;
+        int placedCount = 0;
+        while (low <= high)
+        {
+            int count = low + (high - low) / 2;
+            if (TryPackRecoveryPaths(
+                    bySize.GetRange(0, count),
+                    packedAtlasWidth,
+                    packedAtlasHeight,
+                    allowExactSearch: false,
+                    out List<RetryPlacement> candidatePlacements,
+                    out List<AtlasFreeRectangle> candidateFree,
+                    out RetryPathOrdering candidateOrdering,
+                    out RecoveryPlacementHeuristic candidateHeuristic))
+            {
+                found = true;
+                placedCount = count;
+                placements = candidatePlacements;
+                freeRectangles = candidateFree;
+                ordering = candidateOrdering;
+                heuristic = candidateHeuristic;
+                low = count + 1;
+            }
+            else
+            {
+                high = count - 1;
+            }
+        }
+
+        LastExactRecoveryNodeCount = exactNodes;
+        LastExactRecoveryCandidateCount = exactCandidates;
+        LastExactRecoveryBudgetExceeded = exactBudgetExceeded;
+
+        overflowCount = bySize.Count - placedCount;
+        if (!found)
+        {
+            return false;
+        }
+
+        for (int index = placedCount; index < bySize.Count; index++)
+        {
+            RetryPath overflow = bySize[index];
+            placements.Add(new RetryPlacement(
+                overflow with { Width = 0, Height = 0 },
+                default));
+        }
+
+        return true;
     }
 
     private bool TryPackRecoveryPathsAtAvailableSize(
@@ -3119,6 +3249,36 @@ public unsafe class PathAtlas : IDisposable
         out uint width,
         out uint height)
     {
+        if (!TryResolveRasterRectangleCore(info, out xStart, out yStart, out width, out height))
+        {
+            return false;
+        }
+
+        // A raster larger than the maximum atlas can never be packed. Retry packing
+        // treats it like an empty path (it keeps its unplaced, zero-coverage entry)
+        // so a single oversized path cannot make every recovery strategy fail.
+        if (!FitsMaximumAtlas(width, height))
+        {
+            xStart = 0;
+            yStart = 0;
+            width = 0;
+            height = 0;
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool FitsMaximumAtlas(uint width, uint height) =>
+        (ulong)width + 4 <= _maxAtlasSize && (ulong)height + 4 <= _maxAtlasSize;
+
+    private bool TryResolveRasterRectangleCore(
+        PathInfo info,
+        out int xStart,
+        out int yStart,
+        out uint width,
+        out uint height)
+    {
         if (info.Width > 0 && info.Height > 0)
         {
             xStart = checked((int)info.MinX);
@@ -3685,7 +3845,17 @@ public unsafe class PathAtlas : IDisposable
                 $"[PathAtlas] Warning: Path raster {gW}x{gH} cannot fit in the {_atlasWidth}x{_atlasHeight} atlas " +
                 $"(combined={path.IsCombined}, figures={path.Figures.Count}, firstClosed={firstFigure?.IsClosed}, " +
                 $"firstFilled={firstFigure?.IsFilled}, firstSegments={firstFigure?.Segments.Count}).");
-            CapacityExceeded = true;
+            // Only request a capacity retry when a larger atlas could hold the raster.
+            // A raster beyond the maximum atlas size is skipped (drawn without atlas
+            // coverage) instead of failing every retry and terminating the frame.
+            if (FitsMaximumAtlas(gW, gH))
+            {
+                CapacityExceeded = true;
+            }
+            else
+            {
+                OversizedPathSkipCount++;
+            }
             info = new PathInfo
             {
                 Key = key,
