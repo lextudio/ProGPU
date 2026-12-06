@@ -551,7 +551,9 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
 
         PathAtlas.PathInfo info = atlas.GetOrCreatePath(path, scale: 1f);
 
-        Assert.True(atlas.CapacityExceeded);
+        // No atlas size can hold it, so it is skipped instead of forcing a retry.
+        Assert.False(atlas.CapacityExceeded);
+        Assert.Equal(1L, atlas.OversizedPathSkipCount);
         Assert.Equal(0u, info.Width);
         Assert.Equal(0u, info.Height);
         Assert.Equal(Vector2.Zero, info.TexCoordMin);
@@ -1757,9 +1759,16 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
         Assert.Equal(1124u, initial[2].Width);
         Assert.Equal(0u, initial[3].Width);
 
-        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(atlas.ResetForRenderRetry);
-        Assert.Contains("8 live paths", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("2048x2048", exception.Message, StringComparison.Ordinal);
+        // The set cannot fit the 2048x2048 maximum, so recovery keeps the paths
+        // that fit and leaves the overflow without coverage instead of throwing.
+        atlas.ResetForRenderRetry();
+        PathAtlas.PathInfo[] retried = paths
+            .Select(path => atlas.GetOrCreatePath(path, scale: 1f))
+            .ToArray();
+        Assert.False(atlas.CapacityExceeded);
+        Assert.Equal(2048u, atlas.AtlasSize);
+        Assert.InRange(atlas.OverflowPathSkipCount, 1, paths.Length - 1);
+        Assert.Equal(paths.Length - atlas.OverflowPathSkipCount, retried.Count(static info => info.Width > 0));
     }
 
     [Fact]
@@ -2161,7 +2170,7 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
     }
 
     [Fact]
-    public void CompositorFailsExplicitlyWhenSingleArbitraryPathExceedsAtlas()
+    public void CompositorRendersWhenSingleArbitraryPathExceedsAtlas()
     {
         using var window = new HeadlessWindow(
             96,
@@ -2169,11 +2178,10 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
             CompositorOptions.Default with { PathAtlasSize = 64 });
         window.Content = new OversizedArbitraryPathVisual();
 
-        var exception = Assert.IsAssignableFrom<InvalidOperationException>(
-            Record.Exception(() => window.Render()));
-
-        Assert.Contains("PathAtlas", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("64x64", exception.Message, StringComparison.Ordinal);
+        // Atlas pressure must not terminate the frame: the oversized path is
+        // drawn without atlas coverage and the rest of the frame still renders.
+        Assert.Null(Record.Exception(() => window.Render()));
+        Assert.Null(Record.Exception(() => window.Render()));
     }
 
     [Fact]
