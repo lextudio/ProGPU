@@ -326,6 +326,20 @@ public sealed class SamplePerformanceRegressionTests
         Assert.Equal(
             expectedCoverage,
             grownPixels[(repeated.Y + sampleY) * atlas.AtlasSize + repeated.X + sampleX]);
+
+        // Under memory pressure the grown atlas returns to its initial size and still rasterizes on demand.
+        ulong grownRevision = atlas.TextureRevision;
+        atlas.Trim();
+        Assert.Equal(260u, atlas.AtlasSize);
+        Assert.Equal(260u, atlas.AtlasTexture.Width);
+        Assert.True(atlas.TextureRevision > grownRevision);
+        Assert.True(atlas.Generation > generation);
+        GlyphInfo again = atlas.GetOrCreateGlyphByIndex(font, glyph, 128f, subpixelX: 0);
+        Assert.True(again.Width > 0 && again.Height > 0);
+        byte[] trimmedPixels = atlas.AtlasTexture.ReadPixels();
+        Assert.Equal(
+            expectedCoverage,
+            trimmedPixels[(again.Y + sampleY) * atlas.AtlasSize + again.X + sampleX]);
     }
 
     [Fact]
