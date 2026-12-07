@@ -7026,6 +7026,30 @@ SceneStateUploadComplete:
             return true;
         }
 
+        if (!hasInner && HasUniformCorners(outer))
+        {
+            // A single contour with one circular radius on every corner is the
+            // canonical rounded rectangle (a WPF Border background under an
+            // origin-dependent border brush). Evaluate it with the one-quad
+            // rounded-box SDF shader instead of the triangulation below: the
+            // triangles' shared internal edges are decided from coordinates
+            // each triangle interpolates over its own quad, and a GPU whose
+            // varying interpolation is coarser than Apple silicon's (an A10X
+            // iPad) leaves pixels on a long diagonal that neither triangle
+            // claims. The quad has no internal edge. O(1) time and space.
+            RenderCommand roundedCommand = command;
+            roundedCommand.Pen = null;
+            roundedCommand.Rect = new Rect(
+                outer.Left,
+                outer.Top,
+                outer.Width,
+                outer.Height);
+            roundedCommand.RadiusX = outer.CornerRadii.X;
+            roundedCommand.RadiusY = outer.CornerRadii.X;
+            CompileRoundedRectCommand(roundedCommand, transform);
+            return true;
+        }
+
         // Algorithm: recognize the typed line/arc topology of a partial-corner
         // rounded rectangle, sample each quarter arc to a bounded device-space
         // chord error, then emit a balanced convex triangulation or an
@@ -7825,6 +7849,11 @@ SceneStateUploadComplete:
         if (contour.CornerRadii.W > 0f) roundedCornerCount++;
         return roundedCornerCount is > 0 and < 4;
     }
+
+    private static bool HasUniformCorners(DirectRoundedRectangleContour contour) =>
+        MathF.Abs(contour.CornerRadii.Y - contour.CornerRadii.X) <= 0.0001f &&
+        MathF.Abs(contour.CornerRadii.Z - contour.CornerRadii.X) <= 0.0001f &&
+        MathF.Abs(contour.CornerRadii.W - contour.CornerRadii.X) <= 0.0001f;
 
     private static bool HasAnyRoundedCorners(DirectRoundedRectangleContour contour) =>
         contour.CornerRadii.X > 0f ||

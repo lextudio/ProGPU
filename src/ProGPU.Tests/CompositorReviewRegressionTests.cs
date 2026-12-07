@@ -1828,6 +1828,34 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
     }
 
     [Fact]
+    public void UniformRoundedPathFillUsesOneRoundedBoxQuad()
+    {
+        // A uniform-radius rounded rectangle path (a WPF Border background under
+        // a gradient border brush) must not be triangulated: the triangles'
+        // shared internal edges are decided from per-quad interpolated
+        // coordinates and dropped pixels on an A10X iPad.
+        using var window = new HeadlessWindow(
+            128,
+            64,
+            CompositorOptions.Default with { PathAtlasSize = 256 });
+        window.Content = new UniformRoundedPathVisual();
+
+        window.Render();
+
+        Assert.Equal(0, window.Compositor.PathAtlas.CachedPathCount);
+        Assert.DoesNotContain(
+            window.Compositor.VectorVertices,
+            vertex => MathF.Abs(vertex.ShapeType - 13f) < 0.01f);
+        Assert.Equal(
+            4,
+            window.Compositor.VectorVertices.Count(vertex => MathF.Abs(vertex.ShapeType - 2f) < 0.01f));
+
+        byte[] pixels = window.ReadPixels();
+        Assert.True(pixels[(32 * 128 + 64) * 4] > 200, "The rounded fill should cover its center.");
+        Assert.True(pixels[(4 * 128 + 4) * 4] < 60, "The rounded corner should leave the outer corner empty.");
+    }
+
+    [Fact]
     public void NonCanonicalRoundedBoundaryWalkUsesPathAtlas()
     {
         using var window = new HeadlessWindow(
@@ -9968,6 +9996,23 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
                 SweepDirection.Clockwise));
             path.Figures.Add(figure);
             return path;
+        }
+    }
+
+    private sealed class UniformRoundedPathVisual : FrameworkElement
+    {
+        public override void OnRender(DrawingContext context)
+        {
+            context.DrawPath(
+                new SolidColorBrush(new Vector4(1f, 0f, 0f, 1f)),
+                null,
+                PrimitivePathGeometry.CreateRoundedRectangle(
+                    2f,
+                    2f,
+                    124f,
+                    60f,
+                    12f,
+                    12f));
         }
     }
 
