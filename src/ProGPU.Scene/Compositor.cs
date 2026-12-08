@@ -3760,6 +3760,7 @@ SceneStateUploadComplete:
                     ? _wavefrontColorTexture.ViewPtr
                     : targetView
                 : null,
+            // Clear and Discard are required while the multisampled target is a transient attachment (GetMsaaTextureUsage).
             LoadOp = LoadOp.Clear,
             StoreOp = Options.PrimarySampleCount > 1 ? StoreOp.Discard : StoreOp.Store,
             ClearValue = new Color { R = bgColor.X, G = bgColor.Y, B = bgColor.Z, A = bgColor.W }
@@ -15891,6 +15892,20 @@ CompilePathStroke:
         GC.SuppressFinalize(this);
     }
 
+    // Dawn's TransientAttachment usage (webgpu.h WGPUTextureUsage_TransientAttachment). Silk.NET's enum predates it.
+    internal const TextureUsage DawnTransientAttachmentUsage = (TextureUsage)0x20;
+
+    /// <summary>
+    /// The multisampled color target is only cleared, drawn and resolved inside the primary pass (LoadOp.Clear,
+    /// StoreOp.Discard), so on Dawn it is a transient attachment: memoryless on Apple GPUs and lazily allocated on tiled
+    /// Vulkan GPUs, which saves a full-size 4x target per window (about 59 MB for a 2224x1668 iPad screen). Dawn ignores
+    /// the usage where the adapter cannot honour it. Other backends do not know the bit.
+    /// </summary>
+    internal static TextureUsage GetMsaaTextureUsage(WgpuBackendKind backendKind) =>
+        backendKind == WgpuBackendKind.DawnNative
+            ? TextureUsage.RenderAttachment | DawnTransientAttachmentUsage
+            : TextureUsage.RenderAttachment;
+
     private void CreateMsaaResources(uint width, uint height)
     {
         _msaaWidth = width > 0 ? width : 1;
@@ -15901,7 +15916,7 @@ CompilePathStroke:
         var desc = new TextureDescriptor
         {
             Label = (byte*)labelPtr,
-            Usage = TextureUsage.RenderAttachment,
+            Usage = GetMsaaTextureUsage(_context.BackendKind),
             Dimension = TextureDimension.Dimension2D,
             Size = new Extent3D { Width = _msaaWidth, Height = _msaaHeight, DepthOrArrayLayers = 1 },
             Format = RenderFormat,
