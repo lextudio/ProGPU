@@ -1594,6 +1594,7 @@ public unsafe partial class Compositor : IDisposable
     private readonly ComputeAccelerator _compute;
     private readonly Dictionary<Visual, EffectTextureSet> _effectTextures = new();
     private readonly Dictionary<Visual, int> _effectCacheKeys = new();
+    private readonly Dictionary<Visual, float> _effectRasterScales = new();
     private readonly Dictionary<Visual, WpfShaderEffectParams> _wpfShaderEffectDrawParams = new();
     private readonly HashSet<Visual> _elementsRenderingEffects = new();
     private readonly HashSet<Visual> _elementsRenderingLayers = new();
@@ -4963,6 +4964,7 @@ SceneStateUploadComplete:
                         textures.Dispose();
                     }
                     _effectCacheKeys.Remove(fe);
+                    _effectRasterScales.Remove(fe);
                     _wpfShaderEffectDrawParams.Remove(fe);
                 }
             }
@@ -15730,6 +15732,7 @@ CompilePathStroke:
                 effectTextureEnumerator.Current.Dispose();
             }
             _effectTextures.Clear();
+            _effectRasterScales.Clear();
 
             var allocatedLayerTextureEnumerator = _allocatedLayerTextures.GetEnumerator();
             while (allocatedLayerTextureEnumerator.MoveNext())
@@ -17053,6 +17056,60 @@ CompilePathStroke:
         PrepareAndDrawEffect(fe, Matrix4x4.Identity, drawOnMain: false);
     }
 
+    // WPF renders an effect's input in the scale component of the visual's world transform and applies only the rest
+    // (rotation, skew) when it composites the result: "We apply the scale component here, and cache both components in
+    // the layer" (WpfGfx CDrawingContext::SetupEffectTransform). Capturing at the compositor DPI alone drew the input of
+    // a scaled visual at 1x and stretched it, so text under a shadow went soft wherever a host scales its root (the
+    // mobile surface host carries the device scale as a root transform). The capture keeps one scalar raster scale, so
+    // it takes the larger axis, never goes below the compositor DPI, and stays within the device's texture limits.
+    // The retained-picture pre-pass has no world transform; it reuses the scale of the visual's last draw so both
+    // passes agree on the capture and the texture is not rendered twice a frame.
+    private float ResolveEffectRasterWorldScale(
+        Visual fe,
+        Matrix4x4 parentTransform,
+        bool drawOnMain,
+        Rect contentBounds,
+        float paddingX,
+        float paddingY,
+        float dpiScale)
+    {
+        float scale;
+        if (drawOnMain)
+        {
+            scale = MeasureEffectRasterWorldScale(fe.GetLocalTransform() * parentTransform);
+            _effectRasterScales[fe] = scale;
+        }
+        else if (!_effectRasterScales.TryGetValue(fe, out scale))
+        {
+            scale = 1f;
+        }
+
+        if (scale > 1f && _context.TryGetCacheRasterLimits(out uint maximumWidth, out uint maximumHeight))
+        {
+            float width = (contentBounds.Width + 2f * MathF.Max(0f, paddingX)) * dpiScale;
+            float height = (contentBounds.Height + 2f * MathF.Max(0f, paddingY)) * dpiScale;
+            float limit = scale;
+            if (width > 0f) limit = MathF.Min(limit, (maximumWidth - 2u) / width);
+            if (height > 0f) limit = MathF.Min(limit, (maximumHeight - 2u) / height);
+            if (limit < scale)
+                scale = float.IsFinite(limit) ? MathF.Max(1f, MathF.Floor(limit * 8f) / 8f) : 1f;
+        }
+
+        return scale;
+    }
+
+    // The larger axis scale of a 2D affine transform, rounded up to an eighth (so an animated scale does not
+    // re-render the input for every tiny change, and common device scales such as 2.625 stay exact) and capped at 8.
+    internal static float MeasureEffectRasterWorldScale(Matrix4x4 transform)
+    {
+        float scaleX = MathF.Sqrt(transform.M11 * transform.M11 + transform.M12 * transform.M12);
+        float scaleY = MathF.Sqrt(transform.M21 * transform.M21 + transform.M22 * transform.M22);
+        float scale = MathF.Max(scaleX, scaleY);
+        if (!float.IsFinite(scale) || scale <= 1f)
+            return 1f;
+        return MathF.Min(MathF.Ceiling(scale * 8f - 0.001f) / 8f, 8f);
+    }
+
     private void PrepareAndDrawEffect(
         Visual fe,
         Matrix4x4 parentTransform,
@@ -17096,6 +17153,11 @@ CompilePathStroke:
         Rect contentBounds = fe.EffectContentBounds ??
             new Rect(Vector2.Zero, fe.Size);
         float dpiScale = _currentDpiScale > 0f ? _currentDpiScale : 1f;
+        if (effect is not WpfShaderEffect && !contentBounds.IsEmpty)
+        {
+            dpiScale *= ResolveEffectRasterWorldScale(
+                fe, parentTransform, drawOnMain, contentBounds, paddingX, paddingY, dpiScale);
+        }
         EffectCaptureFrame captureFrame;
         if (effect is WpfShaderEffect { SourceCapture: { } sourceCapture })
         {
