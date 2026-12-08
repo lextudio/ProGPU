@@ -459,6 +459,48 @@ public unsafe partial class Compositor : IDisposable
     private const float AliasedShapeTypeOffset = 1000f;
     private const float ArcSdfShapeType = 12f;
     private const float TriangleSdfShapeType = 13f;
+
+    // Shape type 13 packs both edge masks into CornerRadius (exterior in bits
+    // 0-2, owned internal in bits 3-5) and uses StrokeThickness to tell the
+    // shader where the triangle's points are in position space, so shared
+    // internal edges can be decided exactly from the fragment position:
+    // 0 = not known (interpolated fallback), 1 = the points already are
+    // position-space points, n >= 2 = local points mapped by the affine
+    // transform stored in gradient-stop records n - 2 and n - 1.
+    private const float TriangleSdfNoExactSource = 0f;
+    private const float TriangleSdfPositionSpaceSource = 1f;
+
+    private static float PackTriangleSdfEdgeMasks(uint exteriorEdgeMask, uint ownedInternalEdgeMask) =>
+        (exteriorEdgeMask & 7u) | ((ownedInternalEdgeMask & 7u) << 3);
+
+    /// <summary>
+    /// Stores a direct fill's local-to-position affine transform in two
+    /// gradient-stop records, so every triangle of the fill maps its shared
+    /// contour points through the same values. Returns the StrokeThickness code
+    /// of shape type 13, or <see cref="TriangleSdfNoExactSource"/> when the
+    /// records are full. O(1) time and two records per command.
+    /// </summary>
+    private float RegisterTriangleSdfTransform(Matrix4x4 transform)
+    {
+        if (!float.IsFinite(transform.M11) || !float.IsFinite(transform.M12) ||
+            !float.IsFinite(transform.M21) || !float.IsFinite(transform.M22) ||
+            !float.IsFinite(transform.M41) || !float.IsFinite(transform.M42) ||
+            _activeGradientStops.Count > MaxGradientStops - 2)
+        {
+            return TriangleSdfNoExactSource;
+        }
+
+        int start = _activeGradientStops.Count;
+        _activeGradientStops.Add(new GpuGradientStop
+        {
+            Color = new Vector4(transform.M11, transform.M12, transform.M21, transform.M22),
+        });
+        _activeGradientStops.Add(new GpuGradientStop
+        {
+            Color = new Vector4(transform.M41, transform.M42, 0f, 0f),
+        });
+        return start + 2f;
+    }
     private const float QuadrilateralSdfShapeType = 14f;
     private const float QuadrilateralStripSdfShapeType = 15f;
     private const float QuadrilateralStripStartSdfShapeType = 16f;
@@ -1696,6 +1738,7 @@ public unsafe partial class Compositor : IDisposable
 
     public int VectorVertexCount => _vectorVerticesList.Count;
     public List<VectorVertex> VectorVertices => _vectorVerticesList;
+    internal IReadOnlyList<GpuGradientStop> ActiveGradientStops => _activeGradientStops;
     public List<uint> VectorIndices => _vectorIndicesList;
     public int CachedTextLayoutCount => _layoutCache.Count;
     public int CachedTextLayoutGlyphCount => _cachedTextLayoutGlyphCount;
@@ -3596,7 +3639,7 @@ DynamicBufferUploadComplete:
             View = _hasGpuTransformsInFrame ? _gpuTransformsCameraView : Matrix4x4.Identity,
             CanvasSize = new Vector2(renderWidth, renderHeight),
             DpiScale = _currentDpiScale,
-            Pad0 = GlyphCoverageFramePolicy.GetRootCertificate(
+            Pad0 = GlyphCoverageFramePolicy.GetRootPassCertificate(
                 width, height, renderWidth, renderHeight,
                 _currentDpiScale, Options.PrimarySampleCount, _hasGpuTransformsInFrame,
                 projection,
@@ -7083,6 +7126,7 @@ SceneStateUploadComplete:
         int currentVertexCount = vertexStart;
         int currentIndexCount = indexStart;
         float brushIndex = RegisterBrush(command.Brush);
+        float exactEdgeSource = RegisterTriangleSdfTransform(transform);
 
         if (hasInner)
         {
@@ -7106,6 +7150,7 @@ SceneStateUploadComplete:
                     exteriorEdgeMask: 1u,
                     ownedInternalEdgeMask: 4u,
                     transform,
+                    exactEdgeSource,
                     command.IsEdgeAliased);
                 AppendDirectFillTriangleVertices(
                     vertices,
@@ -7119,6 +7164,7 @@ SceneStateUploadComplete:
                     exteriorEdgeMask: 2u,
                     ownedInternalEdgeMask: 4u,
                     transform,
+                    exactEdgeSource,
                     command.IsEdgeAliased);
             }
         }
@@ -7134,6 +7180,7 @@ SceneStateUploadComplete:
                 ref currentIndexCount,
                 brushIndex,
                 transform,
+                exactEdgeSource,
                 command.IsEdgeAliased);
         }
 
@@ -7176,6 +7223,7 @@ SceneStateUploadComplete:
         ref int currentIndexCount,
         float brushIndex,
         Matrix4x4 transform,
+        float exactEdgeSource,
         bool isEdgeAliased)
     {
         if (endIndex - startIndex < 2)
@@ -7208,6 +7256,7 @@ SceneStateUploadComplete:
             exteriorEdgeMask,
             ownedInternalEdgeMask,
             transform,
+            exactEdgeSource,
             isEdgeAliased);
 
         AppendBalancedDirectFillTriangles(
@@ -7220,6 +7269,7 @@ SceneStateUploadComplete:
             ref currentIndexCount,
             brushIndex,
             transform,
+            exactEdgeSource,
             isEdgeAliased);
         AppendBalancedDirectFillTriangles(
             contourPoints,
@@ -7231,6 +7281,7 @@ SceneStateUploadComplete:
             ref currentIndexCount,
             brushIndex,
             transform,
+            exactEdgeSource,
             isEdgeAliased);
     }
 
@@ -7277,6 +7328,7 @@ SceneStateUploadComplete:
         uint exteriorEdgeMask,
         uint ownedInternalEdgeMask,
         Matrix4x4 transform,
+        float exactEdgeSource,
         bool isEdgeAliased)
     {
         Vector2 edge0 = p1 - p0;
@@ -7309,16 +7361,17 @@ SceneStateUploadComplete:
         Vector2 position3 = Vector2.Transform(new Vector2(min.X, max.Y), transform);
         var firstPoints = new Vector4(p0.X, p0.Y, p1.X, p1.Y);
         float shapeType = EncodeShapeType(isEdgeAliased, TriangleSdfShapeType);
+        float edgeMasks = PackTriangleSdfEdgeMasks(exteriorEdgeMask, ownedInternalEdgeMask);
         uint vertexIndex = (uint)currentVertexCount;
 
         vertices[currentVertexCount++] = new VectorVertex(
-            position0, firstPoints, new Vector2(min.X, min.Y), brushIndex, p2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            position0, firstPoints, new Vector2(min.X, min.Y), brushIndex, p2, edgeMasks, exactEdgeSource, shapeType);
         vertices[currentVertexCount++] = new VectorVertex(
-            position1, firstPoints, new Vector2(max.X, min.Y), brushIndex, p2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            position1, firstPoints, new Vector2(max.X, min.Y), brushIndex, p2, edgeMasks, exactEdgeSource, shapeType);
         vertices[currentVertexCount++] = new VectorVertex(
-            position2, firstPoints, new Vector2(max.X, max.Y), brushIndex, p2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            position2, firstPoints, new Vector2(max.X, max.Y), brushIndex, p2, edgeMasks, exactEdgeSource, shapeType);
         vertices[currentVertexCount++] = new VectorVertex(
-            position3, firstPoints, new Vector2(min.X, max.Y), brushIndex, p2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            position3, firstPoints, new Vector2(min.X, max.Y), brushIndex, p2, edgeMasks, exactEdgeSource, shapeType);
 
         indices[currentIndexCount++] = vertexIndex;
         indices[currentIndexCount++] = vertexIndex + 1;
@@ -10973,16 +11026,17 @@ CompilePathStroke:
 
         var trianglePoints = new Vector4(triangle.P0.X, triangle.P0.Y, triangle.P1.X, triangle.P1.Y);
         var shapeType = EncodeShapeType(isEdgeAliased, TriangleSdfShapeType);
+        float edgeMasks = PackTriangleSdfEdgeMasks(exteriorEdgeMask, ownedInternalEdgeMask);
         var index = (uint)currentVertexCount;
 
         verticesSpan[currentVertexCount++] = new VectorVertex(
-            new Vector2(min.X, min.Y), trianglePoints, new Vector2(min.X, min.Y), penBrushIdx, triangle.P2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            new Vector2(min.X, min.Y), trianglePoints, new Vector2(min.X, min.Y), penBrushIdx, triangle.P2, edgeMasks, TriangleSdfPositionSpaceSource, shapeType);
         verticesSpan[currentVertexCount++] = new VectorVertex(
-            new Vector2(max.X, min.Y), trianglePoints, new Vector2(max.X, min.Y), penBrushIdx, triangle.P2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            new Vector2(max.X, min.Y), trianglePoints, new Vector2(max.X, min.Y), penBrushIdx, triangle.P2, edgeMasks, TriangleSdfPositionSpaceSource, shapeType);
         verticesSpan[currentVertexCount++] = new VectorVertex(
-            new Vector2(max.X, max.Y), trianglePoints, new Vector2(max.X, max.Y), penBrushIdx, triangle.P2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            new Vector2(max.X, max.Y), trianglePoints, new Vector2(max.X, max.Y), penBrushIdx, triangle.P2, edgeMasks, TriangleSdfPositionSpaceSource, shapeType);
         verticesSpan[currentVertexCount++] = new VectorVertex(
-            new Vector2(min.X, max.Y), trianglePoints, new Vector2(min.X, max.Y), penBrushIdx, triangle.P2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            new Vector2(min.X, max.Y), trianglePoints, new Vector2(min.X, max.Y), penBrushIdx, triangle.P2, edgeMasks, TriangleSdfPositionSpaceSource, shapeType);
 
         indicesSpan[currentIndexCount++] = index;
         indicesSpan[currentIndexCount++] = index + 1;

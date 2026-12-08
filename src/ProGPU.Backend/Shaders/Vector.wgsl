@@ -999,6 +999,15 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertexIndex: u32) -> Verte
         f32(outputShapeType) + 1000.0,
         aliasedEdge);
     output.gridIndex = gridIndex;
+    if (sType == 13u) {
+        // Flat copies of the triangle's points and its exact-edge source code
+        // (see triangle_sdf_internal_inside): interpolating a per-primitive
+        // constant can perturb its low bits, and the shared-edge decision
+        // needs the provoking vertex's exact values in both triangles.
+        output.sourceTriangle01 = input.color;
+        output.sourceTriangle2 = input.shapeSize;
+        output.sourceCoverageBits = u32(max(round(input.strokeThickness), 0.0));
+    }
     output.localStrokeMode = select(
         select(
             select(
@@ -1522,6 +1531,75 @@ fn source_triangle_coverage(input: VertexOutput) -> f32 {
         (cc - ca) * source_raster_cross(e0, r)) / area, 0.0, 1.0);
 }
 
+// Shape type 13 point in position space: source 1 keeps the point, source
+// n >= 2 applies the local-to-position affine transform in gradient-stop
+// records n - 2 (M11, M12, M21, M22) and n - 1 (M41, M42). O(1).
+fn triangle_sdf_position(p: vec2<f32>, source: u32) -> vec2<f32> {
+    if (source < 2u) {
+        return p;
+    }
+    let linear = gradientStops[source - 2u].color;
+    let offset = gradientStops[source - 1u].color.xy;
+    return vec2<f32>(
+        p.x * linear.x + p.y * linear.z + offset.x,
+        p.x * linear.y + p.y * linear.w + offset.y);
+}
+
+// Edge function of the undirected edge {a, b} at q, always evaluated from the
+// lexicographically smaller endpoint, so the two triangles sharing the edge
+// compute the same value from the same inputs whatever their vertex order.
+fn triangle_sdf_canonical_edge(a: vec2<f32>, b: vec2<f32>, q: vec2<f32>) -> f32 {
+    let swap = a.x > b.x || (a.x == b.x && a.y > b.y);
+    let s = select(a, b, swap);
+    let e = select(b, a, swap);
+    return (e.x - s.x) * (q.y - s.y) - (e.y - s.y) * (q.x - s.x);
+}
+
+// Algorithm: decide a shape type 13 internal edge from the fragment position
+// itself. In a certified root pass (uniforms.pad0 == -1, or -2 when the same
+// pass is multisampled: unshifted full-target viewport, exact DPI, standard
+// projection, no late transform) the fragment's
+// position space point is position.xy / dpiScale, the same value in every
+// triangle covering that pixel. The edge's endpoints come from the same
+// contour points through the same transform record, and the canonical edge
+// function makes the two neighbours' side values exact negatives (the third
+// vertices lie on opposite sides). The owner then takes side <= 0 and the
+// neighbour side < 0: every pixel belongs to exactly one triangle, on any GPU's
+// varying precision. Returns -1 when the pass or the triangle is not certified,
+// so the caller keeps the interpolated test. O(1) time and space.
+fn triangle_sdf_exact_internal_inside(
+    input: VertexOutput,
+    exteriorMask: u32,
+    ownedMask: u32) -> i32 {
+    let source = input.sourceCoverageBits;
+    let certified = uniforms.pad0 == -1.0 || uniforms.pad0 == -2.0;
+    if (!certified || source == 0u || uniforms.dpiScale <= 0.0) {
+        return -1;
+    }
+    var points = array<vec2<f32>, 3>(
+        triangle_sdf_position(input.sourceTriangle01.xy, source),
+        triangle_sdf_position(input.sourceTriangle01.zw, source),
+        triangle_sdf_position(input.sourceTriangle2, source));
+    let q = input.position.xy / uniforms.dpiScale;
+    for (var edge = 0u; edge < 3u; edge++) {
+        let bit = 1u << edge;
+        if ((exteriorMask & bit) != 0u) {
+            continue;
+        }
+        let a = points[edge];
+        let b = points[(edge + 1u) % 3u];
+        let c = points[(edge + 2u) % 3u];
+        let atPoint = triangle_sdf_canonical_edge(a, b, q);
+        let atOpposite = triangle_sdf_canonical_edge(a, b, c);
+        let side = select(atPoint, -atPoint, atOpposite > 0.0);
+        let inside = select(side < 0.0, side <= 0.0, (ownedMask & bit) != 0u);
+        if (!inside) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 fn vector_fs_main(input: VertexOutput, maskAlpha: f32, targetBrushFrame: bool) -> vec4<f32> {
     let atlasCoordDx = dpdx(input.texCoord);
     let atlasCoordDy = dpdy(input.texCoord);
@@ -1798,10 +1876,15 @@ fn vector_fs_main(input: VertexOutput, maskAlpha: f32, targetBrushFrame: bool) -
             abs(dot(gradient2, atlasCoordDx)) +
                 abs(dot(gradient2, atlasCoordDy)),
             0.0001);
-        let edgeMask = u32(round(input.cornerRadius));
-        let ownedInternalEdgeMask = u32(round(input.strokeThickness));
+        let packedEdgeMasks = u32(round(input.cornerRadius));
+        let edgeMask = packedEdgeMasks & 7u;
+        let ownedInternalEdgeMask = (packedEdgeMasks >> 3u) & 7u;
         let internalEdgeTolerance = 0.001;
-        let internalInside =
+        let exactInternalInside = triangle_sdf_exact_internal_inside(
+            input,
+            edgeMask,
+            ownedInternalEdgeMask);
+        let interpolatedInternalInside =
             select(
                 select(distance0 < -internalEdgeTolerance, distance0 <= internalEdgeTolerance, (ownedInternalEdgeMask & 1u) != 0u),
                 true,
@@ -1814,6 +1897,10 @@ fn vector_fs_main(input: VertexOutput, maskAlpha: f32, targetBrushFrame: bool) -
                 select(distance2 < -internalEdgeTolerance, distance2 <= internalEdgeTolerance, (ownedInternalEdgeMask & 4u) != 0u),
                 true,
                 (edgeMask & 4u) != 0u);
+        let internalInside = select(
+            interpolatedInternalInside,
+            exactInternalInside == 1,
+            exactInternalInside >= 0);
         var exteriorDistance = -1000000.0;
         var fw = 1.0;
         if ((edgeMask & 1u) != 0u && distance0 > exteriorDistance) {

@@ -79,6 +79,23 @@ public sealed class GlyphCoverageFramePolicyTests
         Assert.Equal(-1f, Certificate());
     }
 
+    [Fact]
+    public void RootPassCertificateMarksMultisampledRootPassesForVectorEdgesOnly()
+    {
+        Matrix4x4 projection = Projection(48, 48);
+        var viewport = new Vector4(0f, 0f, 96f, 96f);
+        Assert.Equal(-1f, GlyphCoverageFramePolicy.GetRootPassCertificate(
+            48, 48, 96, 96, 2f, 1, false, projection, viewport));
+        Assert.Equal(-2f, GlyphCoverageFramePolicy.GetRootPassCertificate(
+            48, 48, 96, 96, 2f, 4, false, projection, viewport));
+        Assert.Equal(0f, GlyphCoverageFramePolicy.GetRootPassCertificate(
+            48, 48, 96, 96, 2f, 4, true, projection, viewport));
+        Assert.Equal(0f, GlyphCoverageFramePolicy.GetRootPassCertificate(
+            48, 48, 96, 96, 2f, 4, false, projection, new Vector4(1f, 0f, 96f, 96f)));
+        Assert.Equal(0f, GlyphCoverageFramePolicy.GetRootPassCertificate(
+            48, 48, 96, 96, 2f, 0, false, projection, viewport));
+    }
+
     private static float Certificate(
         uint logicalWidth = 48, uint logicalHeight = 48,
         uint width = 96, uint height = 96, float dpi = 2f,
