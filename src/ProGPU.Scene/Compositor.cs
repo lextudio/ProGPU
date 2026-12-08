@@ -1732,6 +1732,20 @@ public unsafe partial class Compositor : IDisposable
     private static bool UsesLayerCache(Visual visual) =>
         visual.CacheAsLayer && (IsCacheAsLayerEnabled || visual.RequiresLayerCache);
 
+    private float _hostContentScale = 1f;
+
+    /// <summary>
+    /// A scale the host applies to the scene's content as a transform above it, in place of the display scale: a
+    /// mobile host that keeps the compositor at scale 1 and scales its root visual by the device scale. Layer caches
+    /// rasterise at the display scale, as WPF's BitmapCache does at the device DPI, so they use this scale as part of
+    /// it and keep device resolution. A transform the content itself applies still stretches the cache, as in WPF.
+    /// </summary>
+    public float HostContentScale
+    {
+        get => _hostContentScale;
+        set => _hostContentScale = float.IsFinite(value) && value > 0f ? value : 1f;
+    }
+
     private bool _suppressCachedClearType;
 
     internal static TextRenderingMode ResolveCachedTextRenderingMode(TextRenderingMode mode, bool suppressClearType) =>
@@ -17520,7 +17534,8 @@ CompilePathStroke:
             node.IsDirty = false;
             return false;
         }
-        float rasterScale = dpiScale * layerScale;
+        float rasterScale = ResolveLayerCacheRasterScale(
+            dpiScale, _offscreenRenderDepth == 0 ? _hostContentScale : 1f, layerScale, node.Size);
 
         uint logicalRenderWidth = (uint)MathF.Max(1f, MathF.Ceiling(node.Size.X));
         uint logicalRenderHeight = (uint)MathF.Max(1f, MathF.Ceiling(node.Size.Y));
@@ -17588,6 +17603,23 @@ CompilePathStroke:
             }
         }
         return node.LayerTexture != null;
+    }
+
+    // Inside an offscreen pass the display scale already carries the host scale, so only the main pass applies it.
+    // The host scale never lowers the raster below the display scale and stays within the cache texture limits.
+    private float ResolveLayerCacheRasterScale(float dpiScale, float hostScale, float layerScale, Vector2 size)
+    {
+        float rasterScale = dpiScale * layerScale;
+        if (hostScale <= 1f) return rasterScale;
+        float scaled = rasterScale * hostScale;
+        if (_context.TryGetCacheRasterLimits(out uint maximumWidth, out uint maximumHeight))
+        {
+            float limit = scaled;
+            if (size.X > 0f) limit = MathF.Min(limit, maximumWidth / size.X);
+            if (size.Y > 0f) limit = MathF.Min(limit, maximumHeight / size.Y);
+            scaled = float.IsFinite(limit) ? limit : rasterScale;
+        }
+        return MathF.Max(rasterScale, scaled);
     }
 
     private void AddDescendantVisualHitTestBounds(Visual visual, Matrix4x4 globalTransform)
