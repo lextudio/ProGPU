@@ -226,14 +226,19 @@ internal sealed class MacOsNativeWindowPlatform : GlfwNativeWindowPlatform
             return true;
         }
 
+        // The content view layer-hosts the rendered frame, so a material added inside it covers
+        // the window content. Put the material in the window's frame view (the content view's
+        // superview), below the content view: the transparent framebuffer then shows it through.
+        // The frame view also spans a title bar fused by NSWindowStyleMaskFullSizeContentView.
         var contentView = SendObject(_nsWindow, "contentView");
+        var frameView = contentView == 0 ? 0 : SendObject(contentView, "superview");
         var effectClass = objc_getClass("NSVisualEffectView");
-        if (contentView == 0 || effectClass == 0)
+        if (contentView == 0 || frameView == 0 || effectClass == 0)
         {
             return false;
         }
 
-        var bounds = SendRect(contentView, "bounds");
+        var bounds = SendRect(frameView, "bounds");
         var allocated = SendObject(effectClass, "alloc");
         _visualEffectView = SendObjectRect(allocated, "initWithFrame:", bounds);
         if (_visualEffectView == 0)
@@ -246,11 +251,11 @@ internal sealed class MacOsNativeWindowPlatform : GlfwNativeWindowPlatform
         SendVoidInt64(_visualEffectView, "setState:", 1);
         SendVoidInt64(_visualEffectView, "setMaterial:", MapMaterial(backdrop));
         SendVoidObjectInt64Object(
-            contentView,
+            frameView,
             "addSubview:positioned:relativeTo:",
             _visualEffectView,
             WindowBelow,
-            0);
+            contentView);
         return true;
     }
 
