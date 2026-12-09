@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using ProGPU.Backend.Dawn;
+using ProGPU.Vector;
 using Windows.ApplicationModel.Core;
 using Windows.Storage;
 using Windows.UI.Core;
@@ -23,7 +24,8 @@ internal sealed class ProbeViewSource : IFrameworkViewSource
 
 internal sealed class ProbeView : IFrameworkView
 {
-    private const int FrameCount = 10;
+    // The probe renders for this long so that a CI job can screenshot the window while frames are on screen.
+    private static readonly TimeSpan RenderDuration = TimeSpan.FromSeconds(8);
     private CoreWindow? _window;
 
     public void Initialize(CoreApplicationView applicationView)
@@ -74,26 +76,43 @@ internal sealed class ProbeView : IFrameworkView
         nint coreWindow = WinRT.MarshalInspectable<CoreWindow>.FromManaged(window);
         try
         {
+            LogUser32(log);
             using DawnNativeWindowSource source = DawnNativeWindowSource.CreateCoreWindow(coreWindow);
             log($"Dawn native library available: {DawnGpuContext.IsNativeLibraryAvailable()}");
             using DawnGpuContext context = DawnGpuContext.CreateNativePresentation(source);
-            log("Dawn device created");
+            log($"Dawn device created; adapter '{context.Context.AdapterName}', backend {context.Context.AdapterBackendType}");
             using DawnNativePresentationSurface surface = context.CreatePresentationSurface(source);
             log($"Presentation surface created, format {surface.Format}");
 
             uint width = (uint)Math.Max(1, window.Bounds.Width);
             uint height = (uint)Math.Max(1, window.Bounds.Height);
-            for (int i = 0; i < FrameCount; i++)
+            var magenta = new Color(255, 0, 255);
+            int frames = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            log("Rendering loop started");
+            while (clock.Elapsed < RenderDuration)
             {
+                window.Dispatcher.ProcessEvents(CoreProcessEventsOption.ProcessAllIfPresent);
                 using DawnNativePresentationFrame frame = surface.Acquire(width, height);
+                frame.Texture.ClearRenderTarget(magenta);
                 frame.Complete(renderSucceeded: true);
+                frames++;
             }
 
-            return FrameCount;
+            log($"Rendered {frames} frames in {clock.Elapsed.TotalSeconds:F1} s ({frames / clock.Elapsed.TotalSeconds:F0} fps)");
+            return frames;
         }
         finally
         {
             Marshal.Release(coreWindow);
         }
+    }
+
+    // The bundled Dawn imports user32.dll (IsWindow only). An Xbox app container may not provide it.
+    private static void LogUser32(Action<string> log)
+    {
+        bool loaded = NativeLibrary.TryLoad("user32.dll", out nint module);
+        bool found = loaded && NativeLibrary.TryGetExport(module, "IsWindow", out _);
+        log($"user32.dll loadable: {loaded}; IsWindow exported: {found}");
     }
 }

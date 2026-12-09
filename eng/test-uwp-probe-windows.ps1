@@ -24,6 +24,25 @@ New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
 function Step($message) { Write-Host "::group::$message" }
 function EndStep { Write-Host '::endgroup::' }
 
+function Get-MagentaPixelCount([string]$path) {
+    # Screenshot of the primary screen; counts pixels close to the probe's clear color (255, 0, 255).
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $count = 0
+    for ($y = 0; $y -lt $bitmap.Height; $y += 4) {
+        for ($x = 0; $x -lt $bitmap.Width; $x += 4) {
+            $c = $bitmap.GetPixel($x, $y)
+            if ($c.R -gt 230 -and $c.G -lt 40 -and $c.B -gt 230) { $count++ }
+        }
+    }
+    $graphics.Dispose(); $bitmap.Dispose()
+    return $count
+}
+
 Step 'Locate Visual Studio MSBuild'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $msbuild = & $vswhere -latest -prerelease -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
@@ -66,10 +85,19 @@ $logPath = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\L
 Start-Process "shell:AppsFolder\$($package.PackageFamilyName)!App"
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $result = $null
+$magentaPixels = -1
+$shotTaken = $false
 while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 1
     if (Test-Path $logPath) {
         $text = Get-Content $logPath -Raw -ErrorAction SilentlyContinue
+        # Frames are on screen from "Rendering loop started" for several seconds: look at the real desktop once.
+        if (-not $shotTaken -and $text -match 'Rendering loop started') {
+            $shotTaken = $true
+            Start-Sleep -Seconds 2
+            $magentaPixels = Get-MagentaPixelCount (Join-Path $artifacts 'screen.png')
+            Write-Host "Magenta pixels on screen: $magentaPixels"
+        }
         if ($text -match 'PROBE_RESULT: (OK|FAIL)') { $result = $Matches[1]; break }
     }
 }
@@ -82,4 +110,6 @@ EndStep
 
 Get-AppxPackage -Name $packageName | Remove-AppxPackage -ErrorAction SilentlyContinue
 if ($result -ne 'OK') { throw "UWP probe did not report success (result: '$result')." }
-Write-Host 'UWP probe presented Dawn frames to its CoreWindow.'
+# Informational: a headless runner may have no visible desktop, so an empty screenshot does not fail the job.
+if ($magentaPixels -le 0) { Write-Host "::warning::The screenshot shows no probe-colored pixels ($magentaPixels)." }
+Write-Host "UWP probe presented Dawn frames to its CoreWindow (magenta pixels sampled: $magentaPixels)."
