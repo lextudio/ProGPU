@@ -48,6 +48,9 @@ internal sealed class ProbeApp : Application
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hwnd);
+
     private void Log(string? line)
     {
         if (line is null) return;
@@ -80,6 +83,20 @@ internal sealed class ProbeApp : Application
             Log($"Starting; runtime {RuntimeInformation.FrameworkDescription}, process {RuntimeInformation.ProcessArchitecture}, packaged {packaged}");
 
             _window = new Window { Title = "ProGPU WinAppSDK Probe" };
+            // Input the CI script injects with the real mouse and keyboard; the child HWND passes hits through.
+            var root = new Microsoft.UI.Xaml.Controls.Grid
+            {
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                IsTabStop = true,
+            };
+            root.PointerPressed += (_, e) =>
+            {
+                var point = e.GetCurrentPoint(root).Position;
+                Log($"INPUT pointer pressed at {point.X:F0},{point.Y:F0}");
+                root.Focus(FocusState.Pointer);
+            };
+            root.KeyDown += (_, e) => Log($"INPUT key down {e.Key}");
+            _window.Content = root;
             _window.Activate();
 
             // Let WinUI show the window before Dawn creates its swap chain for the HWND.
@@ -105,7 +122,7 @@ internal sealed class ProbeApp : Application
         {
             nint topLevel = _topLevel = WindowNative.GetWindowHandle(_window);
             var size = _window!.AppWindow.ClientSize;
-            Log($"Top-level HWND 0x{topLevel:X}, client {size.Width}x{size.Height}");
+            Log($"Top-level HWND 0x{topLevel:X}, client {size.Width}x{size.Height}, DPI {GetDpiForWindow(topLevel)}");
             // A swap chain on the top-level HWND is hidden behind WinUI's own composition (first run: Dawn rendered
             // 61 fps, the screenshot showed no probe color), so host the native content in a child HWND on top.
             nint hwnd = CreateWindowExW(0, "STATIC", null, WsChild | WsVisible, 0, 0, size.Width, size.Height, topLevel, 0, 0, 0);

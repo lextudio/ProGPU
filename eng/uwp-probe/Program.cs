@@ -55,6 +55,19 @@ internal sealed class ProbeView : IFrameworkView
             CoreWindow window = _window ?? throw new InvalidOperationException("SetWindow was not called.");
             window.Activate();
             Log($"CoreWindow bounds {window.Bounds.Width}x{window.Bounds.Height}");
+            try
+            {
+                var display = Windows.Graphics.Display.DisplayInformation.GetForCurrentView();
+                Log($"Display: RawPixelsPerViewPixel {display.RawPixelsPerViewPixel}, LogicalDpi {display.LogicalDpi}, ResolutionScale {display.ResolutionScale}");
+            }
+            catch (Exception ex)
+            {
+                Log($"Display information unavailable: {ex.Message}");
+            }
+
+            // Input the CI script injects with the real mouse and keyboard (a gamepad on Xbox arrives as VirtualKey.Gamepad*).
+            window.PointerPressed += (_, e) => Log($"INPUT pointer pressed at {e.CurrentPoint.Position.X:F0},{e.CurrentPoint.Position.Y:F0}");
+            window.KeyDown += (_, e) => Log($"INPUT key down {e.VirtualKey}");
             int frames = PresentFrames(window, Log);
             Log($"PROBE_RESULT: OK frames={frames}");
         }

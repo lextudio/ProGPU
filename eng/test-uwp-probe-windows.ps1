@@ -48,16 +48,46 @@ function Get-MagentaPixelCount([string]$path) {
     $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $count = 0
     $script:bluePixels = 0
+    $script:cardBox = $null
     for ($y = 0; $y -lt $bitmap.Height; $y += 4) {
         for ($x = 0; $x -lt $bitmap.Width; $x += 4) {
             $c = $bitmap.GetPixel($x, $y)
             if ($c.R -gt 230 -and $c.G -lt 40 -and $c.B -gt 230) { $count++ }
             # The scene's card color (30, 64, 175).
-            elseif ([math]::Abs($c.R - 30) -lt 12 -and [math]::Abs($c.G - 64) -lt 12 -and [math]::Abs($c.B - 175) -lt 12) { $script:bluePixels++ }
+            elseif ([math]::Abs($c.R - 30) -lt 12 -and [math]::Abs($c.G - 64) -lt 12 -and [math]::Abs($c.B - 175) -lt 12) {
+                $script:bluePixels++
+                if (-not $script:cardBox) { $script:cardBox = @($x, $y, $x, $y) }
+                else {
+                    if ($x -lt $script:cardBox[0]) { $script:cardBox[0] = $x }
+                    if ($y -lt $script:cardBox[1]) { $script:cardBox[1] = $y }
+                    if ($x -gt $script:cardBox[2]) { $script:cardBox[2] = $x }
+                    if ($y -gt $script:cardBox[3]) { $script:cardBox[3] = $y }
+                }
+            }
         }
     }
     $graphics.Dispose(); $bitmap.Dispose()
     return $count
+}
+
+function Send-ProbeInput {
+    # Click the middle of the scene's card and type a key, with the real mouse and keyboard.
+    if (-not $script:cardBox) { Write-Host '::warning::No scene card was found on screen; no input injected.'; return }
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -Namespace Probe -Name Native -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
+'@
+    $x = [int](($script:cardBox[0] + $script:cardBox[2]) / 2)
+    $y = [int](($script:cardBox[1] + $script:cardBox[3]) / 2)
+    Write-Host "Clicking the card at $x,$y and typing a key"
+    [Probe.Native]::SetCursorPos($x, $y) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [Probe.Native]::mouse_event(0x0002, 0, 0, 0, [System.UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 100
+    [Probe.Native]::mouse_event(0x0004, 0, 0, 0, [System.UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 500
+    [System.Windows.Forms.SendKeys]::SendWait('a')
 }
 
 function Wait-ForProbe([string]$logPath) {
@@ -76,6 +106,7 @@ function Wait-ForProbe([string]$logPath) {
                 Start-Sleep -Seconds 2
                 $script:magentaPixels = Get-MagentaPixelCount (Join-Path $artifacts 'screen.png')
                 Write-Host "Magenta pixels on screen: $script:magentaPixels; scene card pixels: $script:bluePixels"
+                Send-ProbeInput
             }
             if ($text -match 'PROBE_RESULT: (OK|FAIL)') { $script:result = $Matches[1]; break }
         }
@@ -94,6 +125,10 @@ function Finish($result) {
     # Informational: a headless runner may have no visible desktop, so an empty screenshot does not fail the job.
     if ($script:magentaPixels -le 0) { Write-Host "::warning::$Mode screenshot shows no probe-colored pixels ($script:magentaPixels)." }
     if ($script:bluePixels -le 0) { Write-Host "::warning::$Mode screenshot shows no scene card pixels." }
+    $logText = Get-Content (Join-Path $artifacts 'probe.log') -Raw -ErrorAction SilentlyContinue
+    foreach ($kind in 'pointer pressed', 'key down') {
+        if ($logText -notmatch "INPUT $kind") { Write-Host "::warning::$Mode received no '$kind' input event." }
+    }
     Write-Host "Probe ($Mode) presented Dawn frames (magenta pixels: $script:magentaPixels, card pixels: $script:bluePixels)."
 }
 
