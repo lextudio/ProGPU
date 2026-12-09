@@ -30,6 +30,9 @@ public static class Program
 internal sealed class ProbeApp : Application
 {
     private static readonly TimeSpan RenderDuration = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan MaxDuration = TimeSpan.FromSeconds(60);
+    private const int MinFrames = 30;
+    private nint _topLevel;
     private Window? _window;
     private string _logPath = string.Empty;
 
@@ -78,7 +81,6 @@ internal sealed class ProbeApp : Application
             Log($"Starting; runtime {RuntimeInformation.FrameworkDescription}, process {RuntimeInformation.ProcessArchitecture}, packaged {packaged}");
 
             _window = new Window { Title = "ProGPU WinAppSDK Probe" };
-            _window.AppWindow.Resize(new Windows.Graphics.SizeInt32(800, 600));
             _window.Activate();
 
             // Let WinUI show the window before Dawn creates its swap chain for the HWND.
@@ -102,7 +104,7 @@ internal sealed class ProbeApp : Application
         DawnNativePresentationSurface? surface = null;
         try
         {
-            nint topLevel = WindowNative.GetWindowHandle(_window);
+            nint topLevel = _topLevel = WindowNative.GetWindowHandle(_window);
             var size = _window!.AppWindow.ClientSize;
             Log($"Top-level HWND 0x{topLevel:X}, client {size.Width}x{size.Height}");
             // A swap chain on the top-level HWND is hidden behind WinUI's own composition (first run: Dawn rendered
@@ -135,13 +137,14 @@ internal sealed class ProbeApp : Application
             {
                 try
                 {
-                    if (clock.Elapsed < RenderDuration)
+                    if ((clock.Elapsed < RenderDuration || frames < MinFrames) && clock.Elapsed < MaxDuration)
                     {
                         // Halfway through, resize the window: the child HWND follows and the surface is reconfigured.
-                        if (!resized && clock.Elapsed > RenderDuration / 2)
+                        if (!resized && frames >= 10)
                         {
                             resized = true;
-                            _window!.AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 700));
+                            // Win32 call: ProGPU.WinRT redefines Windows.Graphics.SizeInt32, so the type cannot be named here.
+                            SetWindowPos(_topLevel, HwndTop, 0, 0, 1000, 700, 0x0002 | 0x0004 /* SWP_NOMOVE | SWP_NOZORDER */);
                             Log("Requested window resize to 1000x700");
                         }
 
@@ -162,6 +165,8 @@ internal sealed class ProbeApp : Application
                             ? $"Frame {frames}: texture {frame.Texture.Width}x{frame.Texture.Height}" : null!);
                         frame.Complete(renderSucceeded: true);
                         frames++;
+                        if (frames <= 5) Log($"Frame {frames} done at {clock.Elapsed.TotalMilliseconds:F0} ms");
+                        if (frames == 5) Log("Scene steady");
                         return;
                     }
 

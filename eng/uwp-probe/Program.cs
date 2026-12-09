@@ -25,6 +25,8 @@ internal sealed class ProbeView : IFrameworkView
 {
     // The probe renders for this long so that a CI job can screenshot the window while frames are on screen.
     private static readonly TimeSpan RenderDuration = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan MaxDuration = TimeSpan.FromSeconds(60);
+    private const int MinFrames = 30;
     private CoreWindow? _window;
 
     public void Initialize(CoreApplicationView applicationView)
@@ -88,7 +90,7 @@ internal sealed class ProbeView : IFrameworkView
             int frames = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             log("Rendering loop started");
-            while (clock.Elapsed < RenderDuration)
+            while ((clock.Elapsed < RenderDuration || frames < MinFrames) && clock.Elapsed < MaxDuration)
             {
                 window.Dispatcher.ProcessEvents(CoreProcessEventsOption.ProcessAllIfPresent);
                 uint w = (uint)Math.Max(1, window.Bounds.Width);
@@ -104,6 +106,8 @@ internal sealed class ProbeView : IFrameworkView
                 scene.Render(frame, width, height);
                 frame.Complete(renderSucceeded: true);
                 frames++;
+                if (frames <= 5) log($"Frame {frames} done at {clock.Elapsed.TotalMilliseconds:F0} ms");
+                if (frames == 5) log("Scene steady");
             }
 
             log($"Rendered {frames} frames in {clock.Elapsed.TotalSeconds:F1} s ({frames / clock.Elapsed.TotalSeconds:F0} fps)");

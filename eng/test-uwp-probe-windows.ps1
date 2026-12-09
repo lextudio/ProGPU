@@ -71,7 +71,7 @@ function Wait-ForProbe([string]$logPath) {
         if (Test-Path $logPath) {
             $text = Get-Content $logPath -Raw -ErrorAction SilentlyContinue
             # Frames are on screen from "Rendering loop started" for several seconds: look at the real desktop once.
-            if (-not $shotTaken -and $text -match 'Rendering loop started') {
+            if (-not $shotTaken -and $text -match 'Scene steady') {
                 $shotTaken = $true
                 Start-Sleep -Seconds 2
                 $script:magentaPixels = Get-MagentaPixelCount (Join-Path $artifacts 'screen.png')
