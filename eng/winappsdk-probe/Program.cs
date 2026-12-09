@@ -46,8 +46,11 @@ internal sealed class ProbeApp : Application
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
 
-    private void Log(string line) =>
+    private void Log(string? line)
+    {
+        if (line is null) return;
         File.AppendAllText(_logPath, $"{DateTimeOffset.Now:O} {line}{Environment.NewLine}");
+    }
 
     private static string ResolveLogPath()
     {
@@ -118,10 +121,10 @@ internal sealed class ProbeApp : Application
             surface = context.CreatePresentationSurface(source);
             Log($"Presentation surface created, format {surface.Format}");
 
-            uint width = (uint)Math.Max(1, size.Width);
-            uint height = (uint)Math.Max(1, size.Height);
-            var magenta = new Silk.NET.WebGPU.Color { R = 1.0, G = 0.0, B = 1.0, A = 1.0 };
+            var scene = new ProGPU.Probe.ProbeScene(context, "ProGPU on a WinUI 3 window");
+            uint width = 0, height = 0;
             int frames = 0;
+            bool resized = false;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Log("Rendering loop started");
 
@@ -134,8 +137,29 @@ internal sealed class ProbeApp : Application
                 {
                     if (clock.Elapsed < RenderDuration)
                     {
+                        // Halfway through, resize the window: the child HWND follows and the surface is reconfigured.
+                        if (!resized && clock.Elapsed > RenderDuration / 2)
+                        {
+                            resized = true;
+                            _window!.AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 700));
+                            Log("Requested window resize to 1000x700");
+                        }
+
+                        var client = _window!.AppWindow.ClientSize;
+                        uint w = (uint)Math.Max(1, client.Width);
+                        uint h = (uint)Math.Max(1, client.Height);
+                        if (w != width || h != height)
+                        {
+                            width = w;
+                            height = h;
+                            SetWindowPos(hwnd, HwndTop, 0, 0, client.Width, client.Height, 0x0040);
+                            Log($"Surface size {width}x{height}");
+                        }
+
                         using DawnNativePresentationFrame frame = surface!.Acquire(width, height);
-                        frame.Texture.ClearRenderTarget(magenta);
+                        scene.Render(frame, width, height);
+                        Log(frames == 0 || (resized && frames % 100 == 0)
+                            ? $"Frame {frames}: texture {frame.Texture.Width}x{frame.Texture.Height}" : null!);
                         frame.Complete(renderSucceeded: true);
                         frames++;
                         return;
@@ -151,6 +175,7 @@ internal sealed class ProbeApp : Application
                     Log($"PROBE_RESULT: FAIL {ex}");
                 }
 
+                scene.Dispose();
                 surface?.Dispose();
                 context?.Dispose();
                 source?.Dispose();

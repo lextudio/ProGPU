@@ -83,17 +83,25 @@ internal sealed class ProbeView : IFrameworkView
             using DawnNativePresentationSurface surface = context.CreatePresentationSurface(source);
             log($"Presentation surface created, format {surface.Format}");
 
-            uint width = (uint)Math.Max(1, window.Bounds.Width);
-            uint height = (uint)Math.Max(1, window.Bounds.Height);
-            var magenta = new Silk.NET.WebGPU.Color { R = 1.0, G = 0.0, B = 1.0, A = 1.0 };
+            using var scene = new ProGPU.Probe.ProbeScene(context, "ProGPU on a UWP CoreWindow");
+            uint width = 0, height = 0;
             int frames = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             log("Rendering loop started");
             while (clock.Elapsed < RenderDuration)
             {
                 window.Dispatcher.ProcessEvents(CoreProcessEventsOption.ProcessAllIfPresent);
+                uint w = (uint)Math.Max(1, window.Bounds.Width);
+                uint h = (uint)Math.Max(1, window.Bounds.Height);
+                if (w != width || h != height)
+                {
+                    width = w;
+                    height = h;
+                    log($"Surface size {width}x{height}");
+                }
+
                 using DawnNativePresentationFrame frame = surface.Acquire(width, height);
-                frame.Texture.ClearRenderTarget(magenta);
+                scene.Render(frame, width, height);
                 frame.Complete(renderSucceeded: true);
                 frames++;
             }

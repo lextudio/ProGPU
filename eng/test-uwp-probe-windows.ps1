@@ -47,10 +47,13 @@ function Get-MagentaPixelCount([string]$path) {
     $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
     $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $count = 0
+    $script:bluePixels = 0
     for ($y = 0; $y -lt $bitmap.Height; $y += 4) {
         for ($x = 0; $x -lt $bitmap.Width; $x += 4) {
             $c = $bitmap.GetPixel($x, $y)
             if ($c.R -gt 230 -and $c.G -lt 40 -and $c.B -gt 230) { $count++ }
+            # The scene's card color (30, 64, 175).
+            elseif ([math]::Abs($c.R - 30) -lt 12 -and [math]::Abs($c.G - 64) -lt 12 -and [math]::Abs($c.B - 175) -lt 12) { $script:bluePixels++ }
         }
     }
     $graphics.Dispose(); $bitmap.Dispose()
@@ -61,6 +64,7 @@ function Wait-ForProbe([string]$logPath) {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $script:result = $null
     $script:magentaPixels = -1
+    $script:bluePixels = -1
     $shotTaken = $false
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 1
@@ -71,7 +75,7 @@ function Wait-ForProbe([string]$logPath) {
                 $shotTaken = $true
                 Start-Sleep -Seconds 2
                 $script:magentaPixels = Get-MagentaPixelCount (Join-Path $artifacts 'screen.png')
-                Write-Host "Magenta pixels on screen: $script:magentaPixels"
+                Write-Host "Magenta pixels on screen: $script:magentaPixels; scene card pixels: $script:bluePixels"
             }
             if ($text -match 'PROBE_RESULT: (OK|FAIL)') { $script:result = $Matches[1]; break }
         }
@@ -89,7 +93,8 @@ function Finish($result) {
     if ($result -ne 'OK') { throw "Probe ($Mode) did not report success (result: '$result')." }
     # Informational: a headless runner may have no visible desktop, so an empty screenshot does not fail the job.
     if ($script:magentaPixels -le 0) { Write-Host "::warning::$Mode screenshot shows no probe-colored pixels ($script:magentaPixels)." }
-    Write-Host "Probe ($Mode) presented Dawn frames (magenta pixels sampled: $script:magentaPixels)."
+    if ($script:bluePixels -le 0) { Write-Host "::warning::$Mode screenshot shows no scene card pixels." }
+    Write-Host "Probe ($Mode) presented Dawn frames (magenta pixels: $script:magentaPixels, card pixels: $script:bluePixels)."
 }
 
 if (-not $packaged) {

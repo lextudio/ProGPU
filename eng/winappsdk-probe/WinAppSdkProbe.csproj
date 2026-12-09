@@ -36,6 +36,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260204000" />
     <ProjectReference Include="..\..\src\ProGPU.Backend.Dawn\ProGPU.Backend.Dawn.csproj" />
+    <ProjectReference Include="..\..\src\ProGPU.Scene\ProGPU.Scene.csproj" />
+    <ProjectReference Include="..\..\src\ProGPU.Fonts.Inter\ProGPU.Fonts.Inter.csproj" />
+    <Compile Include="..\probe-shared\ProbeScene.cs" Link="ProbeScene.cs" />
   </ItemGroup>
 
 </Project>
