@@ -1,6 +1,6 @@
 name: UWP CoreWindow probe
 
-# Experiment: package and run a .NET 10 UWP app that presents Dawn D3D12 frames to its CoreWindow.
+# Experiment: package and run .NET 10 probes (UWP CoreWindow, WinUI 3 packaged and unpackaged HWND) that present Dawn D3D12 frames.
 on:
   push:
     branches:
@@ -12,9 +12,13 @@ permissions:
 
 jobs:
   uwp-probe:
-    name: UWP CoreWindow probe (win-x64)
+    name: ${{ matrix.mode }} probe (win-x64)
     runs-on: windows-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [Uwp, WinAppSdkPackaged, WinAppSdkUnpackaged]
     steps:
       - uses: actions/checkout@v7
       - name: Prepare pinned framework sources
@@ -25,11 +29,11 @@ jobs:
           global-json-file: global.json
       - name: Build, install and run the probe
         shell: pwsh
-        run: ./eng/test-uwp-probe-windows.ps1
+        run: ./eng/test-uwp-probe-windows.ps1 -Mode ${{ matrix.mode }}
       - name: Preserve the probe log and build log
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: uwp-probe
-          path: artifacts/uwp-probe
+          name: probe-${{ matrix.mode }}
+          path: artifacts/probe-${{ matrix.mode }}
           if-no-files-found: warn

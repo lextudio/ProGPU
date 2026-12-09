@@ -79,7 +79,7 @@ internal sealed class ProbeView : IFrameworkView
             using DawnNativeWindowSource source = DawnNativeWindowSource.CreateCoreWindow(coreWindow);
             log($"Dawn native library available: {DawnGpuContext.IsNativeLibraryAvailable()}");
             using DawnGpuContext context = DawnGpuContext.CreateNativePresentation(source);
-            log($"Dawn device created; adapter '{context.Context.AdapterName}', backend {context.Context.AdapterBackendType}");
+            log($"Dawn device created; {context.DescribeAdapter()}");
             using DawnNativePresentationSurface surface = context.CreatePresentationSurface(source);
             log($"Presentation surface created, format {surface.Format}");
 

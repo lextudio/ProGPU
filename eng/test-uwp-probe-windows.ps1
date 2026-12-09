@@ -9,16 +9,30 @@
 #>
 [CmdletBinding()]
 param(
+    # Uwp: eng/uwp-probe (CoreWindow). WinAppSdkPackaged / WinAppSdkUnpackaged: eng/winappsdk-probe (WinUI 3 window HWND).
+    [ValidateSet('Uwp', 'WinAppSdkPackaged', 'WinAppSdkUnpackaged')]
+    [string]$Mode = 'Uwp',
     [string]$Configuration = 'Release',
     [int]$TimeoutSeconds = 120
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..')
-$project = Join-Path $repo 'eng/uwp-probe/UwpProbe.csproj'
-$packageName = 'ProGPU.UwpProbe'
+if ($Mode -eq 'Uwp') {
+    $projectDir = Join-Path $repo 'eng/uwp-probe'
+    $project = Join-Path $projectDir 'UwpProbe.csproj'
+    $packageName = 'ProGPU.UwpProbe'
+    $exeName = 'UwpProbe.exe'
+}
+else {
+    $projectDir = Join-Path $repo 'eng/winappsdk-probe'
+    $project = Join-Path $projectDir 'WinAppSdkProbe.csproj'
+    $packageName = 'ProGPU.WinAppSdkProbe'
+    $exeName = 'WinAppSdkProbe.exe'
+}
+$packaged = $Mode -ne 'WinAppSdkUnpackaged'
 $publisher = 'CN=ProGPUUwpProbeTest'
-$artifacts = Join-Path $repo 'artifacts/uwp-probe'
+$artifacts = Join-Path $repo "artifacts/probe-$Mode"
 New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
 
 function Step($message) { Write-Host "::group::$message" }
@@ -43,6 +57,58 @@ function Get-MagentaPixelCount([string]$path) {
     return $count
 }
 
+function Wait-ForProbe([string]$logPath) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $script:result = $null
+    $script:magentaPixels = -1
+    $shotTaken = $false
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 1
+        if (Test-Path $logPath) {
+            $text = Get-Content $logPath -Raw -ErrorAction SilentlyContinue
+            # Frames are on screen from "Rendering loop started" for several seconds: look at the real desktop once.
+            if (-not $shotTaken -and $text -match 'Rendering loop started') {
+                $shotTaken = $true
+                Start-Sleep -Seconds 2
+                $script:magentaPixels = Get-MagentaPixelCount (Join-Path $artifacts 'screen.png')
+                Write-Host "Magenta pixels on screen: $script:magentaPixels"
+            }
+            if ($text -match 'PROBE_RESULT: (OK|FAIL)') { $script:result = $Matches[1]; break }
+        }
+    }
+    if (Test-Path $logPath) {
+        Copy-Item $logPath (Join-Path $artifacts 'probe.log') -Force
+        Write-Host (Get-Content $logPath -Raw)
+    }
+    else { Write-Host "No probe.log at $logPath" }
+    return $script:result
+}
+
+function Finish($result) {
+    if ($result -ne 'OK') { throw "Probe ($Mode) did not report success (result: '$result')." }
+    # Informational: a headless runner may have no visible desktop, so an empty screenshot does not fail the job.
+    if ($script:magentaPixels -le 0) { Write-Host "::warning::$Mode screenshot shows no probe-colored pixels ($script:magentaPixels)." }
+    Write-Host "Probe ($Mode) presented Dawn frames (magenta pixels sampled: $script:magentaPixels)."
+}
+
+if (-not $packaged) {
+    Step 'Publish unpackaged (self-contained)'
+    $publishDir = Join-Path $artifacts 'publish'
+    & dotnet publish $project -c $Configuration -r win-x64 -p:Platform=x64 -p:WindowsPackageType=None -p:NuGetAudit=false -o $publishDir /bl:"$artifacts/dotnet.binlog"
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+    Write-Host "Published $((Get-ChildItem $publishDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) MB"
+    EndStep
+
+    Step 'Run'
+    $logPath = Join-Path $artifacts 'probe.log'
+    $env:PROBE_LOG = $logPath
+    Start-Process (Join-Path $publishDir $exeName) -WorkingDirectory $publishDir
+    $result = Wait-ForProbe $logPath
+    EndStep
+    Finish $result
+    return
+}
+
 Step 'Locate Visual Studio MSBuild'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $msbuild = & $vswhere -latest -prerelease -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
@@ -65,9 +131,9 @@ Step 'Restore and package'
 $env:MSBUILDDISABLENODEREUSE = '1'
 & $msbuild $project /restore /t:Publish /nologo /v:minimal /nr:false "/p:Configuration=$Configuration" /p:Platform=x64 `
     /p:RuntimeIdentifier=win-x64 /p:GenerateAppxPackageOnBuild=true "/p:PackageCertificateThumbprint=$($cert.Thumbprint)" `
-    /p:AppxPackageSigningEnabled=true /p:NuGetAudit=false /bl:"$artifacts/msbuild.binlog"
+    /p:AppxPackageSigningEnabled=true /p:NuGetAudit=false $(if ($Mode -ne 'Uwp') { '/p:WindowsPackageType=MSIX' }) /bl:"$artifacts/msbuild.binlog"
 if ($LASTEXITCODE -ne 0) { throw 'MSBuild packaging failed.' }
-$msix = Get-ChildItem (Join-Path $repo 'eng/uwp-probe/AppPackages') -Recurse -Include *.msix, *.appx |
+$msix = Get-ChildItem (Join-Path $projectDir 'AppPackages') -Recurse -Include *.msix, *.appx |
     Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
 if (-not $msix) { throw 'No MSIX/APPX was produced.' }
 Write-Host "Package: $($msix.FullName) ($([math]::Round($msix.Length / 1MB, 1)) MB)"
@@ -83,33 +149,8 @@ EndStep
 Step 'Run'
 $logPath = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalState\probe.log"
 Start-Process "shell:AppsFolder\$($package.PackageFamilyName)!App"
-$deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-$result = $null
-$magentaPixels = -1
-$shotTaken = $false
-while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Seconds 1
-    if (Test-Path $logPath) {
-        $text = Get-Content $logPath -Raw -ErrorAction SilentlyContinue
-        # Frames are on screen from "Rendering loop started" for several seconds: look at the real desktop once.
-        if (-not $shotTaken -and $text -match 'Rendering loop started') {
-            $shotTaken = $true
-            Start-Sleep -Seconds 2
-            $magentaPixels = Get-MagentaPixelCount (Join-Path $artifacts 'screen.png')
-            Write-Host "Magenta pixels on screen: $magentaPixels"
-        }
-        if ($text -match 'PROBE_RESULT: (OK|FAIL)') { $result = $Matches[1]; break }
-    }
-}
-if (Test-Path $logPath) {
-    Copy-Item $logPath (Join-Path $artifacts 'probe.log') -Force
-    Write-Host (Get-Content $logPath -Raw)
-}
-else { Write-Host "No probe.log at $logPath" }
+$result = Wait-ForProbe $logPath
 EndStep
 
 Get-AppxPackage -Name $packageName | Remove-AppxPackage -ErrorAction SilentlyContinue
-if ($result -ne 'OK') { throw "UWP probe did not report success (result: '$result')." }
-# Informational: a headless runner may have no visible desktop, so an empty screenshot does not fail the job.
-if ($magentaPixels -le 0) { Write-Host "::warning::The screenshot shows no probe-colored pixels ($magentaPixels)." }
-Write-Host "UWP probe presented Dawn frames to its CoreWindow (magenta pixels sampled: $magentaPixels)."
+Finish $result
