@@ -42,12 +42,11 @@ Write-Host "Thumbprint $($cert.Thumbprint)"
 EndStep
 
 Step 'Restore and package'
-& dotnet restore $project -r win-x64
-if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed.' }
-& $msbuild $project /nologo /v:minimal "/p:Configuration=$Configuration" /p:Platform=x64 `
-    /p:RuntimeIdentifier=win-x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly `
-    /p:GenerateAppxPackageOnBuild=true "/p:PackageCertificateThumbprint=$($cert.Thumbprint)" `
-    /p:AppxPackageSigningEnabled=true /bl:"$artifacts/msbuild.binlog"
+# Packaging runs in the Publish target (a plain Build compiles only); /restore evaluates after the restore.
+$env:MSBUILDDISABLENODEREUSE = '1'
+& $msbuild $project /restore /t:Publish /nologo /v:minimal /nr:false "/p:Configuration=$Configuration" /p:Platform=x64 `
+    /p:RuntimeIdentifier=win-x64 /p:GenerateAppxPackageOnBuild=true "/p:PackageCertificateThumbprint=$($cert.Thumbprint)" `
+    /p:AppxPackageSigningEnabled=true /p:NuGetAudit=false /bl:"$artifacts/msbuild.binlog"
 if ($LASTEXITCODE -ne 0) { throw 'MSBuild packaging failed.' }
 $msix = Get-ChildItem (Join-Path $repo 'eng/uwp-probe/AppPackages') -Recurse -Include *.msix, *.appx |
     Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
