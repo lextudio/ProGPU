@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using ProGPU.Backend.Dawn;
-using ProGPU.Vector;
 using Windows.ApplicationModel.Core;
 using Windows.Storage;
 using Windows.UI.Core;
@@ -86,7 +85,7 @@ internal sealed class ProbeView : IFrameworkView
 
             uint width = (uint)Math.Max(1, window.Bounds.Width);
             uint height = (uint)Math.Max(1, window.Bounds.Height);
-            var magenta = new Color(255, 0, 255);
+            var magenta = new Silk.NET.WebGPU.Color { R = 1.0, G = 0.0, B = 1.0, A = 1.0 };
             int frames = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             log("Rendering loop started");
