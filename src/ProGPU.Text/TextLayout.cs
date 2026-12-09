@@ -269,7 +269,10 @@ public class TextLayout
             {
                 try
                 {
-                    return new System.IO.FileInfo(candidate).Length <= SharedFallbackFontFileSizeLimit;
+                    // The open handle's length (fstat): FileInfo.Length asks for the process's groups for a file
+                    // owned by another user, such as an iOS system font, and that throws OutOfMemoryException on iOS.
+                    using var handle = System.IO.File.OpenHandle(candidate);
+                    return System.IO.RandomAccess.GetLength(handle) <= SharedFallbackFontFileSizeLimit;
                 }
                 catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
                 {
