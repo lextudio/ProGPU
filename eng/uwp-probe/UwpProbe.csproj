@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Experiment: can a .NET 10 UWP app (CoreApplication + CoreWindow, no UWP XAML) present a Dawn D3D12 frame to its
+    CoreWindow? The same shape runs on Windows desktop and, in Developer Mode, on Xbox. Packaging needs Visual Studio's
+    MSBuild.exe (dotnet build compiles but cannot produce the MSIX); see eng/test-uwp-probe-windows.ps1.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <SelfContained>true</SelfContained>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>ProGPU.UwpProbe</RootNamespace>
+    <AssemblyName>UwpProbe</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- EnableMsixTooling adds an implicit BuildTools reference, which central package management rejects. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <CsWinRTAotWarningLevel>0</CsWinRTAotWarningLevel>
+
+    <!-- Test signing: pass /p:PackageCertificateThumbprint=<thumbprint of a CurrentUser\My cert whose subject is the manifest Publisher>. -->
+    <AppxPackageSigningEnabled>true</AppxPackageSigningEnabled>
+    <GenerateAppInstallerFile>false</GenerateAppInstallerFile>
+    <AppxBundle>Never</AppxBundle>
+    <AppxPackageDir>$(MSBuildThisFileDirectory)AppPackages\</AppxPackageDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ProGPU.Backend.Dawn\ProGPU.Backend.Dawn.csproj" />
+  </ItemGroup>
+
+</Project>

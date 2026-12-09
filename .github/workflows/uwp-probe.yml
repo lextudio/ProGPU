@@ -1,0 +1,35 @@
+name: UWP CoreWindow probe
+
+# Experiment: package and run a .NET 10 UWP app that presents Dawn D3D12 frames to its CoreWindow.
+on:
+  push:
+    branches:
+      - exp/uwp-coreWindow-probe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uwp-probe:
+    name: UWP CoreWindow probe (win-x64)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare pinned framework sources
+        shell: bash
+        run: python3 eng/progpu-prepare-framework-sources.py
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Build, install and run the probe
+        shell: pwsh
+        run: ./eng/test-uwp-probe-windows.ps1
+      - name: Preserve the probe log and build log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: uwp-probe
+          path: artifacts/uwp-probe
+          if-no-files-found: warn
