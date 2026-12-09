@@ -77,7 +77,8 @@ function Wait-ForProbe([string]$logPath) {
         }
     }
     if (Test-Path $logPath) {
-        Copy-Item $logPath (Join-Path $artifacts 'probe.log') -Force
+        $copy = Join-Path $artifacts 'probe.log'
+        if ($logPath -ne $copy) { Copy-Item $logPath $copy -Force }
         Write-Host (Get-Content $logPath -Raw)
     }
     else { Write-Host "No probe.log at $logPath" }

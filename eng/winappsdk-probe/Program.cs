@@ -33,6 +33,19 @@ internal sealed class ProbeApp : Application
     private Window? _window;
     private string _logPath = string.Empty;
 
+    private const uint WsChild = 0x40000000;
+    private const uint WsVisible = 0x10000000;
+    private static readonly nint HwndTop = 0;
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowExW(
+        uint exStyle, string className, string? windowName, uint style, int x, int y, int width, int height,
+        nint parent, nint menu, nint instance, nint param);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
+
     private void Log(string line) =>
         File.AppendAllText(_logPath, $"{DateTimeOffset.Now:O} {line}{Environment.NewLine}");
 
@@ -86,9 +99,18 @@ internal sealed class ProbeApp : Application
         DawnNativePresentationSurface? surface = null;
         try
         {
-            nint hwnd = WindowNative.GetWindowHandle(_window);
+            nint topLevel = WindowNative.GetWindowHandle(_window);
             var size = _window!.AppWindow.ClientSize;
-            Log($"HWND 0x{hwnd:X}, client {size.Width}x{size.Height}");
+            Log($"Top-level HWND 0x{topLevel:X}, client {size.Width}x{size.Height}");
+            // A swap chain on the top-level HWND is hidden behind WinUI's own composition (first run: Dawn rendered
+            // 61 fps, the screenshot showed no probe color), so host the native content in a child HWND on top.
+            nint hwnd = CreateWindowExW(0, "STATIC", null, WsChild | WsVisible, 0, 0, size.Width, size.Height, topLevel, 0, 0, 0);
+            if (hwnd == 0)
+            {
+                throw new InvalidOperationException($"CreateWindowEx failed: {Marshal.GetLastWin32Error()}");
+            }
+            SetWindowPos(hwnd, HwndTop, 0, 0, size.Width, size.Height, 0x0040 /* SWP_SHOWWINDOW */);
+            Log($"Child HWND 0x{hwnd:X}");
             source = DawnNativeWindowSource.CreateWin32(hwnd);
             Log($"Dawn native library available: {DawnGpuContext.IsNativeLibraryAvailable()}");
             context = DawnGpuContext.CreateNativePresentation(source);
