@@ -17167,11 +17167,12 @@ CompilePathStroke:
         Rect contentBounds = fe.EffectContentBounds ??
             new Rect(Vector2.Zero, fe.Size);
         float dpiScale = _currentDpiScale > 0f ? _currentDpiScale : 1f;
-        if (effect is not WpfShaderEffect && !contentBounds.IsEmpty)
-        {
-            dpiScale *= ResolveEffectRasterWorldScale(
-                fe, parentTransform, drawOnMain, contentBounds, paddingX, paddingY, dpiScale);
-        }
+        // Render the input at the visual's world scale, as WPF does, so a phone's device scale in the root transform
+        // does not stretch a 1x capture. A WPF shader effect's capture keeps its target-aligned basis and gains the
+        // same factor below.
+        float worldScale = contentBounds.IsEmpty ? 1f : ResolveEffectRasterWorldScale(
+            fe, parentTransform, drawOnMain, contentBounds, paddingX, paddingY, dpiScale);
+        dpiScale *= worldScale;
         EffectCaptureFrame captureFrame;
         if (effect is WpfShaderEffect { SourceCapture: { } sourceCapture })
         {
@@ -17192,6 +17193,7 @@ CompilePathStroke:
                     _explicitRenderTargetViewport ?? RenderTargetViewport.Full(targetWidth, targetHeight),
                     targetWidth, targetHeight);
                 valid = EffectCaptureFrame.TryResolveSourcePixelsPerUnit(_currentProjection, viewport, out var pixelsPerUnit);
+                pixelsPerUnit *= worldScale;
                 captureFrame = default;
                 if (valid)
                     valid = EffectCaptureFrame.TryCreateSource(sourceCapture, fe.EffectSourceTranslation ?? Vector2.Zero,
