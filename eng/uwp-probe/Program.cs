@@ -24,9 +24,10 @@ internal sealed class ProbeViewSource : IFrameworkViewSource
 internal sealed class ProbeView : IFrameworkView
 {
     // The probe renders for this long so that a CI job can screenshot the window while frames are on screen.
-    private static readonly TimeSpan RenderDuration = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan MaxDuration = TimeSpan.FromSeconds(60);
-    private const int MinFrames = 30;
+    // After the slow first frames (pipeline compilation under software rendering) the scene runs this long, so a CI
+    // screenshot sees it.
+    private static readonly TimeSpan SteadyDuration = TimeSpan.FromSeconds(8);
     private CoreWindow? _window;
 
     public void Initialize(CoreApplicationView applicationView)
@@ -88,9 +89,10 @@ internal sealed class ProbeView : IFrameworkView
             using var scene = new ProGPU.Probe.ProbeScene(context, "ProGPU on a UWP CoreWindow");
             uint width = 0, height = 0;
             int frames = 0;
+            TimeSpan? steadyAt = null;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             log("Rendering loop started");
-            while ((clock.Elapsed < RenderDuration || frames < MinFrames) && clock.Elapsed < MaxDuration)
+            while (clock.Elapsed < MaxDuration && (steadyAt is null || clock.Elapsed - steadyAt < SteadyDuration))
             {
                 window.Dispatcher.ProcessEvents(CoreProcessEventsOption.ProcessAllIfPresent);
                 uint w = (uint)Math.Max(1, window.Bounds.Width);
@@ -107,7 +109,11 @@ internal sealed class ProbeView : IFrameworkView
                 frame.Complete(renderSucceeded: true);
                 frames++;
                 if (frames <= 5) log($"Frame {frames} done at {clock.Elapsed.TotalMilliseconds:F0} ms");
-                if (frames == 5) log("Scene steady");
+                if (frames == 5)
+                {
+                    steadyAt = clock.Elapsed;
+                    log("Scene steady");
+                }
             }
 
             log($"Rendered {frames} frames in {clock.Elapsed.TotalSeconds:F1} s ({frames / clock.Elapsed.TotalSeconds:F0} fps)");

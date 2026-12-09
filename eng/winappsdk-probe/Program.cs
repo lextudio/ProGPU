@@ -29,9 +29,8 @@ public static class Program
 
 internal sealed class ProbeApp : Application
 {
-    private static readonly TimeSpan RenderDuration = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan MaxDuration = TimeSpan.FromSeconds(60);
-    private const int MinFrames = 30;
+    private static readonly TimeSpan SteadyDuration = TimeSpan.FromSeconds(8);
     private nint _topLevel;
     private Window? _window;
     private string _logPath = string.Empty;
@@ -127,6 +126,7 @@ internal sealed class ProbeApp : Application
             uint width = 0, height = 0;
             int frames = 0;
             bool resized = false;
+            TimeSpan? steadyAt = null;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Log("Rendering loop started");
 
@@ -137,7 +137,7 @@ internal sealed class ProbeApp : Application
             {
                 try
                 {
-                    if ((clock.Elapsed < RenderDuration || frames < MinFrames) && clock.Elapsed < MaxDuration)
+                    if (clock.Elapsed < MaxDuration && (steadyAt is null || clock.Elapsed - steadyAt < SteadyDuration))
                     {
                         // Halfway through, resize the window: the child HWND follows and the surface is reconfigured.
                         if (!resized && frames >= 10)
@@ -151,7 +151,8 @@ internal sealed class ProbeApp : Application
                         var client = _window!.AppWindow.ClientSize;
                         uint w = (uint)Math.Max(1, client.Width);
                         uint h = (uint)Math.Max(1, client.Height);
-                        if (w != width || h != height)
+                        bool sizeChanged = w != width || h != height;
+                        if (sizeChanged)
                         {
                             width = w;
                             height = h;
@@ -161,12 +162,16 @@ internal sealed class ProbeApp : Application
 
                         using DawnNativePresentationFrame frame = surface!.Acquire(width, height);
                         scene.Render(frame, width, height);
-                        Log(frames == 0 || (resized && frames % 100 == 0)
+                        Log(sizeChanged
                             ? $"Frame {frames}: texture {frame.Texture.Width}x{frame.Texture.Height}" : null!);
                         frame.Complete(renderSucceeded: true);
                         frames++;
                         if (frames <= 5) Log($"Frame {frames} done at {clock.Elapsed.TotalMilliseconds:F0} ms");
-                        if (frames == 5) Log("Scene steady");
+                        if (frames == 5)
+                        {
+                            steadyAt = clock.Elapsed;
+                            Log("Scene steady");
+                        }
                         return;
                     }
 
