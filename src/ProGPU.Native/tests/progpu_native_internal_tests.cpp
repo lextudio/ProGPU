@@ -2289,7 +2289,24 @@ bool run_shader_effect_translation_tests();
 bool run_shader_effect_arithmetic_tests();
 bool run_shader_effect_uniform_tests();
 
+// Vector.wgsl shape type 13 reads the exterior edge mask from CornerRadius
+// bits 0-2 and the owned internal edge mask from bits 3-5; StrokeThickness is
+// the exact-edge source code (0 = interpolated test). Matches ProGPU.Scene.
+void stroke_triangle_vertices_pack_the_shader_edge_masks() {
+    std::vector<progpu::native::vector_vertex> vertices;
+    std::vector<std::uint32_t> indices;
+    const progpu::native::stroke_triangle triangle{{0.0F, 0.0F}, {8.0F, 0.0F}, {0.0F, 8.0F}};
+    require(progpu::native::append_stroke_triangle(triangle, 3.0F, 0x5U, 0x2U, false, vertices, indices));
+    require(vertices.size() == 4U);
+    for (const auto& vertex : vertices) {
+        require(vertex.shape_type == 13.0F);
+        require(vertex.corner_radius == static_cast<float>(0x5U | (0x2U << 3U)));
+        require(vertex.stroke_thickness == 0.0F);
+    }
+}
+
 int main() {
+    stroke_triangle_vertices_pack_the_shader_edge_masks();
     require(progpu::native::tests::miter_or_bevel_join_triangles_and_masks());
     require(progpu::native::tests::miter_or_bevel_semantic_resources());
     require(progpu::native::tests::clipped_miter_triangles_and_flags());

@@ -275,8 +275,13 @@ inline bool append_stroke_triangle(
         vertex.brush_index = brush_index;
         vertex.shape_size[0] = triangle.p2.x;
         vertex.shape_size[1] = triangle.p2.y;
-        vertex.corner_radius = static_cast<float>(exterior_mask);
-        vertex.stroke_thickness = static_cast<float>(owned_internal_mask);
+        // Vector.wgsl shape type 13 packs the exterior edge mask in bits 0-2
+        // and the owned internal edge mask in bits 3-5 of CornerRadius, as
+        // ProGPU.Scene's Compositor does. StrokeThickness is the exact-edge
+        // source code; 0 keeps the shader's interpolated internal-edge test.
+        vertex.corner_radius = static_cast<float>(
+            (exterior_mask & 7U) | ((owned_internal_mask & 7U) << 3U));
+        vertex.stroke_thickness = 0.0F;
         vertex.shape_type = 13.0F + (aliased ? 1000.0F : 0.0F);
         vertices[vertex_start + index] = vertex;
     };
