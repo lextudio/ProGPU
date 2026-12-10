@@ -26,6 +26,7 @@ progpu_portable_package_ids=(
   ProGPU.Vector
   ProGPU.Text
   ProGPU.RichText
+  ProGPU.RichText.Native
   ProGPU.Fonts.Inter
   ProGPU.Fonts.Noto
   ProGPU.Scene
@@ -66,6 +67,7 @@ progpu_portable_package_projects=(
   src/ProGPU.Vector/ProGPU.Vector.csproj
   src/ProGPU.Text/ProGPU.Text.csproj
   src/ProGPU.RichText/ProGPU.RichText.csproj
+  src/ProGPU.RichText.Native/ProGPU.RichText.Native.csproj
   src/ProGPU.Fonts.Inter/ProGPU.Fonts.Inter.csproj
   src/ProGPU.Fonts.Noto/ProGPU.Fonts.Noto.csproj
   src/ProGPU.Scene/ProGPU.Scene.csproj
@@ -106,6 +108,7 @@ progpu_portable_package_purposes=(
   "Vector primitives, paths, geometry, brushes, pens, and rasterization data models."
   "Text layout, glyph metrics, and GPU-ready text rendering helpers."
   "Framework-neutral rich-text document model, RTF interchange, and editing history."
+  "Rich-text paragraph layout, caret stops, and hit testing over the native ProGPU text engine."
   "Official Inter font assets and typed accessors for deterministic UI typography."
   "Official Noto fallback assets and typed accessors for CJK and symbol coverage."
   "Scene graph, compositor commands, retained visuals, effects, and presentation primitives."
@@ -251,6 +254,7 @@ progpu_opendevelop_macos_package_ids=(
   ProGPU.Vector
   ProGPU.Text
   ProGPU.RichText
+  ProGPU.RichText.Native
   ProGPU.Fonts.Inter
   ProGPU.Fonts.Noto
   ProGPU.Scene
@@ -280,6 +284,7 @@ progpu_opendevelop_macos_package_projects=(
   src/ProGPU.Vector/ProGPU.Vector.csproj
   src/ProGPU.Text/ProGPU.Text.csproj
   src/ProGPU.RichText/ProGPU.RichText.csproj
+  src/ProGPU.RichText.Native/ProGPU.RichText.Native.csproj
   src/ProGPU.Fonts.Inter/ProGPU.Fonts.Inter.csproj
   src/ProGPU.Fonts.Noto/ProGPU.Fonts.Noto.csproj
   src/ProGPU.Scene/ProGPU.Scene.csproj

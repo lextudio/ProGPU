@@ -23,6 +23,7 @@
   <Project Path="ProGPU.Text.Shaping/ProGPU.Text.Shaping.csproj" />
   <Project Path="ProGPU.Text/ProGPU.Text.csproj" />
   <Project Path="ProGPU.RichText/ProGPU.RichText.csproj" />
+  <Project Path="ProGPU.RichText.Native/ProGPU.RichText.Native.csproj" />
   <Project Path="ProGPU.Fonts.Inter/ProGPU.Fonts.Inter.csproj" />
   <Project Path="ProGPU.Fonts.Noto/ProGPU.Fonts.Noto.csproj" />
   <Project Path="ProGPU.Compute/ProGPU.Compute.csproj" />

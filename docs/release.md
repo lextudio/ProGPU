@@ -159,6 +159,7 @@ pinned in `docs/WINUI_API_PARITY.md` and `docs/SKIASHARP_API_PARITY.md`.
 - `ProGPU.Vector`
 - `ProGPU.Text`
 - `ProGPU.RichText`
+- `ProGPU.RichText.Native`
 - `ProGPU.Fonts.Inter`
 - `ProGPU.Fonts.Noto`
 - `ProGPU.Scene`
