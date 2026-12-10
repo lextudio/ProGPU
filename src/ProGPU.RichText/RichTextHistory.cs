@@ -5,8 +5,9 @@ public sealed class RichTextHistory
 {
     private readonly record struct Edit(RichTextNode[] Before, RichTextNode[] After, RichTextDocumentChange Change);
 
-    private sealed class Step(bool isTyping)
+    private sealed class Step(bool isTyping, object? label)
     {
+        public object? Label { get; } = label;
         public List<Edit> Edits { get; } = [];
         public bool IsTyping { get; set; } = isTyping;
     }
@@ -22,6 +23,18 @@ public sealed class RichTextHistory
 
     public bool CanUndo => _undo.Count > 0 && _groupDepth == 0;
     public bool CanRedo => _redo.Count > 0 && _groupDepth == 0;
+
+    /// <summary>
+    /// Describes the edits recorded from now on, for example for an undo menu. Typing under another label starts a
+    /// new step. A group takes the label that was set when it began.
+    /// </summary>
+    public object? Label { get; set; }
+
+    /// <summary>The label of the step that <see cref="Undo"/> would undo.</summary>
+    public object? UndoLabel => _undo.Last?.Value.Label;
+
+    /// <summary>The label of the step that <see cref="Redo"/> would repeat.</summary>
+    public object? RedoLabel => _redo.TryPeek(out Step? step) ? step.Label : null;
 
     /// <summary>The most steps kept. Zero turns recording off.</summary>
     public int Limit
@@ -52,7 +65,7 @@ public sealed class RichTextHistory
     /// <summary>Records every edit until disposal as one step. Groups can nest.</summary>
     public IDisposable BeginGroup()
     {
-        if (_groupDepth++ == 0) _group = new Step(isTyping: false);
+        if (_groupDepth++ == 0) _group = new Step(isTyping: false, Label);
         return new Group(this);
     }
 
@@ -103,6 +116,7 @@ public sealed class RichTextHistory
         bool isTyping = change is { TextChanged: true, OldLength: 0, OldParagraphCount: 1, NewParagraphCount: 1 } &&
             change.NewLength is 1 or 2;
         if (isTyping && _undo.Last?.Value is { IsTyping: true } typing &&
+            Equals(typing.Label, Label) &&
             typing.Edits[0] is var first &&
             first.Change.FirstParagraph == change.FirstParagraph &&
             first.Change.Start + first.Change.NewLength == change.Start)
@@ -111,7 +125,7 @@ public sealed class RichTextHistory
                 first.Change with { NewLength = first.Change.NewLength + change.NewLength });
             return;
         }
-        var step = new Step(isTyping);
+        var step = new Step(isTyping, Label);
         step.Edits.Add(edit);
         _undo.AddLast(step);
         Trim();

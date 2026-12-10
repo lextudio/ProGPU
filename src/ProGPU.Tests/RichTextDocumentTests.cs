@@ -237,4 +237,21 @@ public sealed class RichTextDocumentTests
 
         Assert.Equal(["Times New Roman", "\u5B8B\u4F53", "\u5B8B\u4F53"], content.Runs.Select(run => run.Format.FontFamily));
     }
+
+    [Fact]
+    public void HistoryStepsKeepTheLabelTheyWereRecordedUnder()
+    {
+        var document = new RichTextDocument();
+        document.History.Label = "type";
+        document.Replace(0, 0, "a");
+        document.Replace(1, 0, "b");
+        document.History.Label = "paste";
+        document.Replace(2, 0, "c");
+
+        Assert.Equal("paste", document.History.UndoLabel);
+        document.History.Undo();
+        Assert.Equal(("ab", "type", "paste"), (document.Text, document.History.UndoLabel, document.History.RedoLabel));
+        document.History.Undo();
+        Assert.Equal(("", null, "type"), (document.Text, document.History.UndoLabel, document.History.RedoLabel));
+    }
 }
