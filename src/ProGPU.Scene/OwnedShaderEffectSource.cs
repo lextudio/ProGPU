@@ -22,10 +22,10 @@ public readonly struct ShaderEffectPreparationContext
 {
     internal ShaderEffectPreparationContext(Compositor compositor, OwnedShaderEffectSource source,
         Matrix4x4 projection, RenderTargetViewport viewport, uint width, uint height,
-        float dpiScale, EffectCaptureFrame captureFrame)
+        float dpiScale, EffectCaptureFrame captureFrame, float rasterScale)
     {
         Compositor = compositor; Source = source; Projection = projection; Viewport = viewport;
-        TargetWidth = width; TargetHeight = height; DpiScale = dpiScale; CaptureFrame = captureFrame;
+        TargetWidth = width; TargetHeight = height; DpiScale = dpiScale; CaptureFrame = captureFrame; RasterScale = rasterScale;
         DeviceIdentity = compositor.Context.DeviceIdentity;
     }
 
@@ -38,6 +38,8 @@ public readonly struct ShaderEffectPreparationContext
     public uint TargetHeight { get; }
     public float DpiScale { get; }
     public EffectCaptureFrame CaptureFrame { get; }
+    /// <summary>The scale of the draw's world transform, at least one. <see cref="CaptureFrame"/> already includes it.</summary>
+    public float RasterScale { get; }
 
     internal bool Matches(in ShaderEffectPreparationContext other) =>
         ReferenceEquals(Compositor, other.Compositor) && ReferenceEquals(Source, other.Source) &&

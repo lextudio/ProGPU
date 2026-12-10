@@ -6620,7 +6620,7 @@ SceneStateUploadComplete:
             Visual visual = embeddedVisuals[visualIndex];
             if (visual is OwnedShaderEffectRecording ownedShader)
             {
-                PrepareOwnedShaderEffect(ownedShader);
+                PrepareOwnedShaderEffect(ownedShader, GetLastOwnedShaderRasterScale(ownedShader));
                 continue;
             }
             if (visual.Effect != null &&
