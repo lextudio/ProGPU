@@ -104,6 +104,7 @@ control lifetime/editing, inline objects, anchored blocks and tables remain sepa
 | Package | Purpose | NuGet |
 | --- | --- | --- |
 | `ProGPU.Android` | Native Android `SurfaceView` host using WebGPU over Vulkan. | [![NuGet](https://img.shields.io/nuget/vpre/ProGPU.Android.svg)](https://www.nuget.org/packages/ProGPU.Android/) |
+| `ProGPU.Backend.Dawn.Android` | Pinned Dawn WebGPU provider libraries for Android; a dependency of `ProGPU.Android`. | [![NuGet](https://img.shields.io/nuget/vpre/ProGPU.Backend.Dawn.Android.svg)](https://www.nuget.org/packages/ProGPU.Backend.Dawn.Android/) |
 | `ProGPU.iOS` | Native UIKit/`CAMetalLayer` host using WebGPU over Metal. | [![NuGet](https://img.shields.io/nuget/vpre/ProGPU.iOS.svg)](https://www.nuget.org/packages/ProGPU.iOS/) |
 
 Local package build:
@@ -132,9 +133,11 @@ stages precede CPU fallback, and CPU implementations use intrinsic SIMD with a
 scalar differential oracle.
 
 The mobile packages contain the managed hosts and `buildTransitive` native-link
-contracts. Until native binaries are distributed independently, applications set
-`ProGpuWgpuNativeAndroidRoot` or `ProGpuWgpuNativeXCFramework` to outputs from the
-repository's pinned wgpu-native build scripts before deployment.
+contracts. `ProGPU.Android` gets its WebGPU provider, Dawn, from
+`ProGPU.Backend.Dawn.Android`; set `ProGpuDawnAndroidRoot` to use another build of it.
+Until native binaries for iOS are distributed independently, applications set
+`ProGpuWgpuNativeXCFramework` to the output of the repository's pinned wgpu-native
+build script before deployment.
 Packing the complete set requires macOS with the Android and iOS workloads;
 `PROGPU_PACKAGE_GROUP=portable` packs the cross-platform package group on Linux.
 

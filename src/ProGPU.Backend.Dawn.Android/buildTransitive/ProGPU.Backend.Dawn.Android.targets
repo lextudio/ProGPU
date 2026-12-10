@@ -1,0 +1,8 @@
+<Project>
+  <!-- The Dawn libraries of this package are the provider ProGPU.Android stages,
+       unless the application names its own. ProGPU.Android.targets reads the root
+       when its target runs, so the import order of the two packages is irrelevant. -->
+  <PropertyGroup Condition="'$(ProGpuDawnAndroidRoot)' == ''">
+    <ProGpuDawnAndroidRoot>$(MSBuildThisFileDirectory)dawn-android</ProGpuDawnAndroidRoot>
+  </PropertyGroup>
+</Project>

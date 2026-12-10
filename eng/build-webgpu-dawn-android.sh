@@ -266,6 +266,18 @@ mkdir -p \
 install -m 0644 \
   "${source_dir}/LICENSE" \
   "${output_dir}/licenses/LICENSE"
+# The notices of the third-party code compiled into the shared object.
+for notice in \
+  abseil-cpp/LICENSE \
+  spirv-headers/src/LICENSE \
+  spirv-tools/src/LICENSE \
+  vulkan-headers/src/LICENSE.md \
+  vulkan-utility-libraries/src/LICENSE.md \
+  webgpu-headers/src/LICENSE; do
+  install -m 0644 \
+    "${source_dir}/third_party/${notice}" \
+    "${output_dir}/licenses/${notice%%/*}-LICENSE"
+done
 
 built_abis=()
 seen_architectures=" "

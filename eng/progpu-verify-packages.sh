@@ -156,6 +156,11 @@ for package_id in "${selected_package_ids[@]}"; do
       exit 1
     fi
     "${repo_root}/eng/progpu-verify-dx12-package.sh" "${package}"
+  elif [[ "${package_id}" == "ProGPU.Backend.Dawn.Android" ]]; then
+    if [[ -f "${symbols}" ]]; then
+      echo "Native-assets-only package must not produce an empty symbol package: ${symbols}" >&2
+      exit 1
+    fi
   elif [[ ! -f "${symbols}" ]]; then
     echo "Expected symbol package was not produced: ${symbols}" >&2
     exit 1

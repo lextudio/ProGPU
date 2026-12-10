@@ -178,6 +178,7 @@ pinned in `docs/WINUI_API_PARITY.md` and `docs/SKIASHARP_API_PARITY.md`.
 - `ProGPU.System.Drawing.Common`
 - `LibreWPF.Interop`
 - `ProGPU.Android`
+- `ProGPU.Backend.Dawn.Android`
 - `ProGPU.iOS`
 - `ProGPU.Android.Media`
 - `ProGPU.Apple.Media`

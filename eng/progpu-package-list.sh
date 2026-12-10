@@ -313,6 +313,7 @@ progpu_opendevelop_crossdesktop_package_ids=("${progpu_opendevelop_macos_package
 progpu_opendevelop_crossdesktop_package_projects=("${progpu_opendevelop_macos_package_projects[@]}")
 
 progpu_mobile_package_ids=(
+  ProGPU.Backend.Dawn.Android
   ProGPU.Android
   ProGPU.iOS
   ProGPU.Android.Media
@@ -320,6 +321,7 @@ progpu_mobile_package_ids=(
 )
 
 progpu_mobile_package_projects=(
+  src/ProGPU.Backend.Dawn.Android/ProGPU.Backend.Dawn.Android.csproj
   src/ProGPU.Android/ProGPU.Android.csproj
   src/ProGPU.iOS/ProGPU.iOS.csproj
   src/ProGPU.Android.Media/ProGPU.Android.Media.csproj
@@ -327,6 +329,7 @@ progpu_mobile_package_projects=(
 )
 
 progpu_mobile_package_purposes=(
+  "Pinned Dawn WebGPU provider libraries for Android applications."
   "Native Android SurfaceView host, input, storage, WebGPU/Vulkan integration, and packaged provider-resolved ProGPU C++ renderer."
   "Native UIKit and CAMetalLayer host, input, storage, WebGPU/Metal integration, and packaged provider-resolved ProGPU C++ renderer."
   "Native Android MediaPlayer, ImageReader, AHardwareBuffer, and platform-audio media provider."

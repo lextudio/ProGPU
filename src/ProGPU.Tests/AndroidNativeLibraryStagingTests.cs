@@ -134,6 +134,38 @@ public sealed class AndroidNativeLibraryStagingTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DawnPackageSuppliesTheProviderInEitherImportOrder(bool importedLast)
+    {
+        using StagingFixture fixture = new();
+        fixture.Properties["RuntimeIdentifier"] = "android-x64";
+        fixture.Properties["ProGpuRequireZeroCopyMedia"] = "true";
+        string dawn = fixture.AddDawnPackage("android-x64", importedLast);
+        fixture.AddDawnPackage("android-arm64", importedLast);
+
+        BuildResult result = await fixture.RunAsync();
+
+        result.RequireSuccess();
+        AssertLibrary(Assert.Single(result.Items), dawn, "android-x64");
+        Assert.DoesNotContain("PROGPUANDROID", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ApplicationDawnRootReplacesTheDawnPackage()
+    {
+        using StagingFixture fixture = new();
+        fixture.Properties["RuntimeIdentifier"] = "android-arm64";
+        fixture.AddDawnPackage("android-arm64", importedLast: false);
+        string own = fixture.AddLibrary("dawn", "source", "android-arm64");
+
+        BuildResult result = await fixture.RunAsync();
+
+        result.RequireSuccess();
+        AssertLibrary(Assert.Single(result.Items), own, "android-arm64");
+    }
+
+    [Theory]
     [InlineData(false, 2)]
     [InlineData(true, 1)]
     public async Task OuterBuildUsesPluralRidsAndPerRidPublishUsesSingular(bool innerBuild, int expectedCount)
@@ -322,6 +354,8 @@ public sealed class AndroidNativeLibraryStagingTests
         public bool ObserveScheduledBuild { get; init; }
         private readonly List<XElement> _existingItems = [];
         private readonly string _targets;
+        private string? _importFirst;
+        private string? _importLast;
         private readonly string _repositoryRoot;
 
         public StagingFixture()
@@ -357,6 +391,19 @@ public sealed class AndroidNativeLibraryStagingTests
         public string AddDefaultPackageEngine(string rid) => AddMarker(
             Path.Combine(Root, "package", "runtimes", rid, "native", "libprogpu_native_dawn.so"));
 
+        // The layout ProGPU.Backend.Dawn.Android.csproj packs, with an exact copy of its targets.
+        public string AddDawnPackage(string rid, bool importedLast)
+        {
+            string directory = Path.Combine(Root, "dawn-package", "buildTransitive");
+            string targets = Path.Combine(directory, "ProGPU.Backend.Dawn.Android.targets");
+            Directory.CreateDirectory(directory);
+            File.Copy(Path.Combine(_repositoryRoot, "src", "ProGPU.Backend.Dawn.Android", "buildTransitive",
+                "ProGPU.Backend.Dawn.Android.targets"), targets, overwrite: true);
+            if (importedLast) _importLast = targets;
+            else _importFirst = targets;
+            return AddMarker(Path.Combine(directory, "dawn-android", "lib", Abi(rid), "libwebgpu_dawn.so"));
+        }
+
         public string AddMarker(string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -375,7 +422,9 @@ public sealed class AndroidNativeLibraryStagingTests
             new XDocument(new XElement("Project",
                 new XElement("PropertyGroup", Properties.Select(pair => new XElement(pair.Key, pair.Value))),
                 new XElement("ItemGroup", _existingItems),
+                _importFirst is null ? null : new XElement("Import", new XAttribute("Project", _importFirst)),
                 new XElement("Import", new XAttribute("Project", _targets)),
+                _importLast is null ? null : new XElement("Import", new XAttribute("Project", _importLast)),
                 new XElement("Target", new XAttribute("Name", "SetLateAndroidProperties"),
                     new XElement("PropertyGroup", LateProperties.Select(pair => new XElement(pair.Key, pair.Value)))),
                 // Observe item availability at the Android SDK's first library

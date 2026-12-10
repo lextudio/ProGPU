@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <PackageDescription>Pinned Dawn WebGPU provider (libwebgpu_dawn.so, Vulkan) for ProGPU applications on Android.</PackageDescription>
+    <PackageTags>progpu;android;webgpu;dawn;vulkan;native</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <ProGpuDawnAndroidPackageRoot Condition="'$(ProGpuDawnAndroidPackageRoot)' == ''">$(MSBuildThisFileDirectory)../../artifacts/dawn-android</ProGpuDawnAndroidPackageRoot>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="$(MSBuildThisFileDirectory)../../README.md" />
+    <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Update="buildTransitive/ProGPU.Backend.Dawn.Android.targets" Pack="true" PackagePath="buildTransitive/ProGPU.Backend.Dawn.Android.targets" />
+    <!-- Not under runtimes/: the Android SDK would add those libraries by itself, also
+         beside the ones of an application which sets ProGpuDawnAndroidRoot. -->
+    <!-- Pack appends each file's path below the glob to PackagePath. -->
+    <None Include="$(ProGpuDawnAndroidPackageRoot)/**/*"
+          Exclude="$(ProGpuDawnAndroidPackageRoot)/include/**/*;$(ProGpuDawnAndroidPackageRoot)/SHA256SUMS"
+          Pack="true" PackagePath="buildTransitive/dawn-android/" Visible="false" />
+  </ItemGroup>
+  <Target Name="ValidateProGpuDawnAndroidPayload" BeforeTargets="_GetPackageFiles;GenerateNuspec">
+    <ItemGroup>
+      <_ProGpuDawnAndroidRequired Include="lib/arm64-v8a/libwebgpu_dawn.so;lib/x86_64/libwebgpu_dawn.so;licenses/LICENSE;BUILD-MANIFEST.txt" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(ProGpuDawnAndroidPackageRoot)/%(_ProGpuDawnAndroidRequired.Identity)')"
+           Text="Missing Dawn payload for Android: $(ProGpuDawnAndroidPackageRoot)/%(_ProGpuDawnAndroidRequired.Identity). Run eng/build-webgpu-dawn-android.sh all first." />
+  </Target>
+</Project>

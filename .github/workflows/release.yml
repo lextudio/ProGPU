@@ -729,7 +729,7 @@ jobs:
     name: Pack mobile packages
     needs: source
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 150
 
     steps:
       - name: Checkout
@@ -761,6 +761,19 @@ jobs:
       - name: Build provider-resolved mobile C++ renderer
         shell: bash
         run: ./eng/build-progpu-native-mobile.sh all
+
+      # Dawn is pinned, so its build only changes with the files in the key.
+      - name: Restore the Dawn provider for Android
+        id: dawn-android
+        uses: actions/cache@v5
+        with:
+          path: artifacts/dawn-android
+          key: dawn-android-ndk27.2.12479018-${{ hashFiles('eng/build-webgpu-dawn-android.sh', 'eng/dawn-android/**') }}
+
+      - name: Build the Dawn provider for Android
+        if: steps.dawn-android.outputs.cache-hit != 'true'
+        shell: bash
+        run: ./eng/build-webgpu-dawn-android.sh all
 
       - name: Resolve release version
         shell: bash
