@@ -178,6 +178,8 @@ progpu_avalonia_runtime_package_purposes=(
 # internally version-aligned local feed without packing unrelated UI frameworks.
 # The native drawing/text adapter requires both native backends and their real
 # staged runtime payload; the ordinary native package validation remains required.
+# LibreWinForms packs LibreWinForms.ProGPU from this group alone, so the rich-text
+# packages it depends on belong here too.
 progpu_drawing_runtime_package_ids=(
   ProGPU.Backend
   ProGPU.Backend.Dawn
@@ -191,6 +193,8 @@ progpu_drawing_runtime_package_ids=(
   ProGPU.Compute
   ProGPU.Scene
   ProGPU.Scene.Native
+  ProGPU.RichText
+  ProGPU.RichText.Native
   ProGPU.SkiaSharp
   ProGPU.System.Drawing.Common
 )
@@ -208,6 +212,8 @@ progpu_drawing_runtime_package_projects=(
   src/ProGPU.Compute/ProGPU.Compute.csproj
   src/ProGPU.Scene/ProGPU.Scene.csproj
   src/ProGPU.Scene.Native/ProGPU.Scene.Native.csproj
+  src/ProGPU.RichText/ProGPU.RichText.csproj
+  src/ProGPU.RichText.Native/ProGPU.RichText.Native.csproj
   src/SkiaSharp/SkiaSharp.csproj
   external/LibreWinForms/src/ProGPU.Drawing/System.Drawing.Common/System.Drawing.Common.csproj
 )
@@ -225,6 +231,8 @@ progpu_drawing_runtime_package_purposes=(
   "Drawing runtime closure: compute pipelines."
   "Drawing runtime closure: retained compositor scene."
   "Drawing runtime closure: owned native glyph geometry and retained scene transport."
+  "Drawing runtime closure: rich-text document that LibreWinForms.ProGPU needs."
+  "Drawing runtime closure: rich-text layout that LibreWinForms.ProGPU needs."
   "Drawing runtime closure: SkiaSharp compatibility surface."
   "Drawing runtime closure: portable System.Drawing.Common implementation."
 )
