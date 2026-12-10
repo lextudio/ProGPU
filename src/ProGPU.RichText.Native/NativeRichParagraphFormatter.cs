@@ -114,15 +114,12 @@ public sealed class NativeRichParagraphFormatter : IRichParagraphFormatter, IDis
         void AddLines(NativeTextParagraphSnapshot source, int count)
         {
             float top = 0;
-            int box = 0, caret = 0;
+            var lineIndex = new NativeTextLineIndex(source.Lines.Length, source.Boxes.Span, source.Carets.Span);
             for (int index = 0; index < count; index++)
             {
                 NativePositionedTextLine line = source.Lines.Span[index];
-                int firstBox = box, firstCaret = caret;
-                while (box < source.Boxes.Length && source.Boxes.Span[box].LineIndex == index) box++;
-                while (caret < source.Carets.Length && source.Carets.Span[caret].LineIndex == index) caret++;
                 lines.Add(new RichTextLine(line.InputStart, line.InputEnd, 0, 0, line.Width, line.Height, line.BaselineY - top));
-                nativeLines.Add(new NativeRichParagraph.NativeLine(source, index, firstBox..box, firstCaret..caret));
+                nativeLines.Add(new NativeRichParagraph.NativeLine(source, index, lineIndex));
                 top += line.Height;
             }
         }

@@ -25,9 +25,9 @@ public sealed record RichGlyphRun(
 /// <summary>A paragraph laid out by <see cref="NativeRichParagraphFormatter"/>.</summary>
 public sealed class NativeRichParagraph : IRichParagraphLayout
 {
-    /// <summary>A visual line, where its native counterpart is, and the caret stops and boxes that belong to it.</summary>
+    /// <summary>Where the native counterpart of a visual line is.</summary>
     internal readonly record struct NativeLine(
-        NativeTextParagraphSnapshot? Snapshot, int Index, Range Boxes, Range Carets);
+        NativeTextParagraphSnapshot? Snapshot, int Index, NativeTextLineIndex? LineIndex);
 
     private readonly NativeLine[] _nativeLines;
     private readonly RichTextLine[] _lines;
@@ -114,10 +114,12 @@ public sealed class NativeRichParagraph : IRichParagraphLayout
     }
 
     private ReadOnlySpan<NativeTextClusterBox> GetBoxes(int line) =>
-        _nativeLines[line].Snapshot is { } snapshot ? snapshot.Boxes.Span[_nativeLines[line].Boxes] : default;
+        _nativeLines[line] is { Snapshot: { } snapshot, LineIndex: { } lines } native
+            ? snapshot.Boxes.Span[lines.GetBoxes(native.Index)] : default;
 
     private ReadOnlySpan<NativeTextCaretStop> GetCarets(int line) =>
-        _nativeLines[line].Snapshot is { } snapshot ? snapshot.Carets.Span[_nativeLines[line].Carets] : default;
+        _nativeLines[line] is { Snapshot: { } snapshot, LineIndex: { } lines } native
+            ? snapshot.Carets.Span[lines.GetCarets(native.Index)] : default;
 
     private RichGlyphRun[] CreateGlyphRuns(NativeRichParagraph? marker, Vector2 markerOrigin)
     {
