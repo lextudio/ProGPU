@@ -28,6 +28,7 @@
     <EmbeddedResource Include="../../tests/Shared/BinaryGlyphConnectedCapsOriginals.json" LogicalName="BinaryGlyphConnectedCapsOriginals.json" />
     <EmbeddedResource Include="../../tests/Shared/BinaryGlyphConnectedCapsReversedOriginals.json" LogicalName="BinaryGlyphConnectedCapsReversedOriginals.json" />
     <EmbeddedResource Include="TestData/SourceDeviceLines/metrics.json" LogicalName="SourceDeviceLines.metrics.json" />
+    <EmbeddedResource Include="TestData/RichTextInterchange/*.txt" LogicalName="RichTextInterchange.%(Filename)%(Extension)" />
     <EmbeddedResource Include="TestData/RasterCrossingReference/*.wgsl"
                       LogicalName="RasterCrossingReference.%(Filename)%(Extension)" />
     <None Update="xunit.runner.json">

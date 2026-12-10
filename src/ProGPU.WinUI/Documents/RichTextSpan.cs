@@ -1,10 +1,11 @@
-using System;
-using System.Collections.Generic;
-using System.Text;
-using ProGPU.Text;
-using ProGPU.Vector;
+using ProGPU.RichText;
 
 namespace Microsoft.UI.Xaml.Documents;
 
 /// <summary>Immutable styled span; text storage is shared by undo snapshots.</summary>
-public readonly record struct RichTextSpan(string Text, RichTextStyle Style);
+public readonly record struct RichTextSpan(string Text, RichTextStyle Style)
+    : IStyledTextSpan<RichTextSpan, RichTextStyle>
+{
+    static RichTextSpan IStyledTextSpan<RichTextSpan, RichTextStyle>.Create(string text, RichTextStyle style) =>
+        new(text, style);
+}

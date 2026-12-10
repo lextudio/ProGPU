@@ -1,19 +1,11 @@
-using System;
-using System.Collections.Generic;
-using System.Text;
-using ProGPU.Text;
-using ProGPU.Vector;
+using ProGPU.RichText;
 
 namespace Microsoft.UI.Xaml.Documents;
 
 public sealed class RichTextBufferSnapshot
 {
-    internal RichTextBufferSnapshot(RichTextSpan[] spans, int length)
-    {
-        Spans = spans;
-        Length = length;
-    }
+    internal RichTextBufferSnapshot(StyledTextSnapshot<RichTextSpan> content) => Content = content;
 
-    internal RichTextSpan[] Spans { get; }
-    public int Length { get; }
+    internal StyledTextSnapshot<RichTextSpan> Content { get; }
+    public int Length => Content.Length;
 }

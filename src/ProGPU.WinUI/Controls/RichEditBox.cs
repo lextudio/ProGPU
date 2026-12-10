@@ -3056,7 +3056,7 @@ namespace Microsoft.UI.Xaml.Controls
 
         private void BuildEditorLayoutDocument()
         {
-            bool hasChange = _buffer.TryConsumeChange(out RichTextBufferChange change);
+            bool hasChange = _buffer.TryConsumeChange(out ProGPU.RichText.StyledTextChange change);
             if (hasChange &&
                 !change.RequiresFullProjection &&
                 _editorBlockStarts.Count == _editorLayoutDocument.Blocks.Count &&
@@ -3100,7 +3100,7 @@ namespace Microsoft.UI.Xaml.Controls
             _editorLayoutDocument.ReplaceBlockRange(prefix, removeCount, replacement);
         }
 
-        private void UpdateEditorLayoutDocument(RichTextBufferChange change)
+        private void UpdateEditorLayoutDocument(ProGPU.RichText.StyledTextChange change)
         {
             int oldLength = _buffer.Length - change.NewLength + change.OldLength;
             int oldStart = Math.Clamp(change.Start, 0, oldLength);

@@ -105,7 +105,7 @@ public sealed class RichEditTextDocument
         _trackedRanges.Add(new WeakReference<RichEditTextRange>(range));
     }
 
-    internal void OnTextReplaced(RichTextBufferChange change)
+    internal void OnTextReplaced(ProGPU.RichText.StyledTextChange change)
     {
         if (_trackedRanges.Count == 0) return;
         for (int index = _trackedRanges.Count - 1; index >= 0; index--)
