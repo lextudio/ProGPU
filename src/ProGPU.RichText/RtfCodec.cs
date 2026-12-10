@@ -230,7 +230,9 @@ public static class RtfCodec
         var paragraphs = new List<RichTextParagraph>();
         var text = new StringBuilder();
         var stack = new Stack<ParserState>();
-        IReadOnlyDictionary<int, string> fonts = ExtractFontTable(rtf);
+        RtfCodePage documentCodePage = GetDocumentCodePage(rtf);
+        RtfFontTable fontTable = ExtractFontTable(rtf, documentCodePage);
+        IReadOnlyDictionary<int, string> fonts = fontTable.Names;
         IReadOnlyList<RtfColor?> colors = ExtractColorTable(rtf);
         IReadOnlyDictionary<int, RichTextMarker[]> lists = ExtractListDefinitions(rtf);
         int defaultFontIndex = TryFindControlNumber(rtf, "deff", out int parsedDefaultFontIndex)
@@ -258,6 +260,7 @@ public static class RtfCodec
             ParagraphFormat = documentDefaultParagraphFormat.Clone()
         };
         int fallbackCharacters = 0;
+        byte leadByte = 0;
         string? pendingHyperlink = null;
         int outputLength = 0;
         int paragraphStart = 0;
@@ -338,6 +341,14 @@ public static class RtfCodec
                     fallbackCharacters--;
                     continue;
                 }
+                // The second byte of a pair is written as a plain character when it is ASCII.
+                if (leadByte != 0)
+                {
+                    if (character < 0x80) fontTable.GetCodePage(state.FontIndex).Append(leadByte, (byte)character, text);
+                    else text.Append(character);
+                    leadByte = 0;
+                    continue;
+                }
                 text.Append(character);
                 continue;
             }
@@ -349,7 +360,9 @@ public static class RtfCodec
                 if (!state.SkipDestination)
                 {
                     if (fallbackCharacters > 0) fallbackCharacters--;
+                    else if (leadByte != 0) fontTable.GetCodePage(state.FontIndex).Append(leadByte, (byte)character, text);
                     else text.Append(character);
+                    leadByte = 0;
                 }
                 continue;
             }
@@ -362,11 +375,22 @@ public static class RtfCodec
                     if (!state.SkipDestination)
                     {
                         if (fallbackCharacters > 0) fallbackCharacters--;
-                        else text.Append(DecodeWindows1252(value));
+                        else
+                        {
+                            RtfCodePage page = fontTable.GetCodePage(state.FontIndex);
+                            if (leadByte != 0)
+                            {
+                                page.Append(leadByte, value, text);
+                                leadByte = 0;
+                            }
+                            else if (page.IsLeadByte(value)) leadByte = value;
+                            else page.Append(value, text);
+                        }
                     }
                 }
                 continue;
             }
+            leadByte = 0;
             if (!char.IsLetter(character))
             {
                 if (!state.SkipDestination && fallbackCharacters == 0)
@@ -1279,40 +1303,19 @@ public static class RtfCodec
         return value is not null;
     }
 
-    private static IReadOnlyDictionary<int, string> ExtractFontTable(string rtf)
+    private static RtfFontTable ExtractFontTable(string rtf, RtfCodePage document)
     {
-        var result = new Dictionary<int, string>();
-        if (!TryExtractDestination(rtf, @"{\fonttbl", out ReadOnlySpan<char> table)) return result;
-        for (int index = 0; index < table.Length - 2; index++)
-        {
-            if (table[index] != '\\' || table[index + 1] != 'f' || !char.IsDigit(table[index + 2])) continue;
-            int cursor = index + 2;
-            int fontIndex = 0;
-            while (cursor < table.Length && char.IsDigit(table[cursor]))
-                fontIndex = checked(fontIndex * 10 + table[cursor++] - '0');
-            int semicolon = table[cursor..].IndexOf(';');
-            if (semicolon < 0) break;
-            ReadOnlySpan<char> entry = table.Slice(cursor, semicolon);
-            var name = new StringBuilder();
-            for (int entryIndex = 0; entryIndex < entry.Length; entryIndex++)
-            {
-                char character = entry[entryIndex];
-                if (character is '{' or '}') continue;
-                if (character == '\\')
-                {
-                    entryIndex++;
-                    while (entryIndex < entry.Length && char.IsLetter(entry[entryIndex])) entryIndex++;
-                    while (entryIndex < entry.Length && (entry[entryIndex] == '-' || char.IsDigit(entry[entryIndex]))) entryIndex++;
-                    if (entryIndex < entry.Length && entry[entryIndex] != ' ') entryIndex--;
-                    continue;
-                }
-                name.Append(character);
-            }
-            string family = name.ToString().Trim();
-            if (family.Length > 0) result[fontIndex] = family;
-            index = cursor + semicolon;
-        }
-        return result;
+        TryExtractDestination(rtf, @"{\fonttbl", out ReadOnlySpan<char> table);
+        return new RtfFontTable(table, document);
+    }
+
+    private static RtfCodePage GetDocumentCodePage(string rtf)
+    {
+        if (TryFindControlNumber(rtf, "ansicpg", out int number) && number > 0) return RtfCodePage.Get(number);
+        ReadOnlySpan<char> header = rtf.AsSpan(0, Math.Min(rtf.Length, 64));
+        if (header.Contains(@"\pca", StringComparison.Ordinal)) return RtfCodePage.Get(850);
+        if (header.Contains(@"\pc\", StringComparison.Ordinal)) return RtfCodePage.Get(437);
+        return header.Contains(@"\mac\", StringComparison.Ordinal) ? RtfCodePage.Get(10000) : RtfCodePage.Default;
     }
 
     private static IReadOnlyList<RtfColor?> ExtractColorTable(string rtf)
@@ -1601,18 +1604,6 @@ public static class RtfCodec
         else spans[^1] = new RichTextRun(last.Text[..^1], last.Format);
         outputLength--;
     }
-
-    private static char DecodeWindows1252(byte value) => value switch
-    {
-        0x80 => '\u20AC', 0x82 => '\u201A', 0x83 => '\u0192', 0x84 => '\u201E',
-        0x85 => '\u2026', 0x86 => '\u2020', 0x87 => '\u2021', 0x88 => '\u02C6',
-        0x89 => '\u2030', 0x8A => '\u0160', 0x8B => '\u2039', 0x8C => '\u0152',
-        0x8E => '\u017D', 0x91 => '\u2018', 0x92 => '\u2019', 0x93 => '\u201C',
-        0x94 => '\u201D', 0x95 => '\u2022', 0x96 => '\u2013', 0x97 => '\u2014',
-        0x98 => '\u02DC', 0x99 => '\u2122', 0x9A => '\u0161', 0x9B => '\u203A',
-        0x9C => '\u0153', 0x9E => '\u017E', 0x9F => '\u0178',
-        _ => (char)value
-    };
 
     private static void ApplyParsedLineSpacing(ref ParserState state)
     {

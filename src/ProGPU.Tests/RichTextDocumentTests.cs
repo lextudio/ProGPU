@@ -216,4 +216,25 @@ public sealed class RichTextDocumentTests
     private static string Describe(RichTextDocument document) =>
         string.Join("|", document.GetRuns(0, document.Length).Select(run => $"{run.Text}:{run.Format.FontSize}")) + "/" +
         string.Join(",", Indents(document)) + "/" + document.GetFormatAt(document.Length).FontSize;
+
+    [Theory]
+    [InlineData(@"{\rtf1\ansi\ansicpg936 \'d6\'d0\'ce\'c4}", "\u4E2D\u6587")]
+    [InlineData(@"{\rtf1\ansi\ansicpg936 a\'81@b}", "a\u4E02b")]
+    [InlineData(@"{\rtf1\ansi\ansicpg936 a\'81\}b}", "a\u4E87b")]
+    [InlineData(@"{\rtf1\ansi\ansicpg936\uc2\u20013\'d6\'d0!}", "\u4E2D!")]
+    [InlineData(@"{\rtf1\ansi\ansicpg1252{\fonttbl{\f0\fcharset0 A;}{\f1\fcharset204 B;}}\'e9\f1\'e9\f0\'80}", "\u00E9\u0439\u20AC")]
+    [InlineData(@"{\rtf1\ansi\ansicpg99999 \'e9}", "\u00E9")]
+    [InlineData(@"{\rtf1\ansi\ansicpg936 a\'d6\par b}", "a\nb")]
+    public void RtfBytesUseTheCodePageOfTheirFont(string rtf, string expected) =>
+        Assert.Equal(expected, string.Concat(RtfCodec.Decode(rtf, RichTextFormat.Default).Runs.Select(run => run.Text)));
+
+    [Fact]
+    public void RtfFontNamesSkipTheirMetadataAndDecodeTheirCharset()
+    {
+        RichTextContent content = RtfCodec.Decode(
+            @"{\rtf1\deff0{\fonttbl{\f0\froman\fcharset0{\*\panose 02020603050405020304}Times New Roman{\*\falt Other};}" +
+            @"{\f1\fnil\fcharset134 \'cb\'ce\'cc\'e5;}{\f2 \u23435?\u20307?;}}a\f1 b\f2\b c}", RichTextFormat.Default);
+
+        Assert.Equal(["Times New Roman", "\u5B8B\u4F53", "\u5B8B\u4F53"], content.Runs.Select(run => run.Format.FontFamily));
+    }
 }
