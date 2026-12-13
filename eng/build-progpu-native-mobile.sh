@@ -216,7 +216,46 @@ build_ios_slice() {
     echo "iOS C++ renderer slice was not produced: ${name}" >&2
     exit 1
   }
-  printf '%s\n' "${library}"
+  # A static library does not carry its static dependencies, and
+  # progpu_native_dawn links progpu_native_text, progpu_native_mil and their
+  # component libraries. Merge every component archive the target built next
+  # to it, so the packed library links on its own.
+  local components=()
+  local component
+  while IFS= read -r component; do
+    components+=("${component}")
+  done < <(find "$(dirname "${library}")" -maxdepth 1 -type f \
+    -name 'libprogpu_native_*.a' ! -name 'libprogpu_native_dawn.a' | sort)
+  [[ "${#components[@]}" -gt 0 ]] || {
+    echo "iOS C++ renderer slice has no component libraries: ${name}" >&2
+    exit 1
+  }
+  # Some sources are compiled into progpu_native_dawn and a component alike;
+  # add only the component objects the renderer archive does not already hold,
+  # or a force-loaded link sees each of those definitions twice.
+  local merge_root="${build_dir}/merged"
+  local objects="${merge_root}/objects"
+  local merged="${merge_root}/libprogpu_native_dawn.a"
+  rm -rf "${merge_root}"
+  mkdir -p "${objects}"
+  local renderer_objects
+  renderer_objects="$(ar t "${library}" | grep '\.o$' | sort -u)"
+  local extra=()
+  local index=0
+  local object
+  for component in "${components[@]}"; do
+    index=$((index + 1))
+    mkdir -p "${objects}/${index}"
+    (cd "${objects}/${index}" && ar x "${component}")
+    while IFS= read -r object; do
+      if ! grep -Fxq "${object}" <<<"${renderer_objects}"; then
+        extra+=("${objects}/${index}/${object}")
+      fi
+    done < <(ar t "${component}" | grep '\.o$' | sort -u)
+  done
+  xcrun libtool -static -no_warning_for_no_symbols -o "${merged}" \
+    "${library}" "${extra[@]}" >&2
+  printf '%s\n' "${merged}"
 }
 
 build_ios() {
@@ -248,6 +287,27 @@ build_ios() {
       exit 1
     }
   done
+  # Every ProGPU symbol one object needs must be defined by another object in
+  # the merged archive; only system and Dawn symbols may stay undefined.
+  local unresolved
+  unresolved="$(comm -23 \
+    <(xcrun nm -u "${device_library}" | grep -v ':$' | grep -F progpu |
+      sort -u) \
+    <(awk 'NF == 3 { print $3 }' "${device_symbols}" | sort -u))"
+  [[ -z "${unresolved}" ]] || {
+    echo "iOS C++ renderer leaves ProGPU symbols undefined:" >&2
+    printf '%s\n' "${unresolved}" | head -20 >&2
+    exit 1
+  }
+  # ...and none may be defined twice: the app force-loads the archive.
+  local duplicates
+  duplicates="$(xcrun nm -gUm "${device_library}" | grep ' external ' |
+    grep -v ' weak ' | awk '{ print $NF }' | sort | uniq -d)"
+  [[ -z "${duplicates}" ]] || {
+    echo "iOS C++ renderer defines ProGPU symbols twice:" >&2
+    printf '%s\n' "${duplicates}" | head -20 >&2
+    exit 1
+  }
   local headers="${output_root}/ios/include"
   local xcframework="${output_root}/ios/progpu_native_dawn.xcframework"
   mkdir -p "${headers}"
