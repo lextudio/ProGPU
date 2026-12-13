@@ -15,6 +15,10 @@ namespace ProGPU.Text;
 /// <param name="OriginY">Top edge of the box relative to the baseline, y down.</param>
 /// <param name="Width">Box width in pixels.</param>
 /// <param name="Height">Box height in pixels.</param>
+/// <param name="LightInk">
+/// True when the text is light on a dark background. Native rasterizers weight
+/// light and dark ink differently, so the two get separate masks.
+/// </param>
 public readonly record struct GlyphMaskRequest(
     TtfFont Font,
     ushort GlyphIndex,
@@ -23,7 +27,8 @@ public readonly record struct GlyphMaskRequest(
     int OriginX,
     int OriginY,
     uint Width,
-    uint Height);
+    uint Height,
+    bool LightInk = false);
 
 /// <summary>
 /// Supplies glyph coverage from another rasterizer (for example the operating

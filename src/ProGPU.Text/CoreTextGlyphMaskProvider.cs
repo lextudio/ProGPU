@@ -11,8 +11,10 @@ namespace ProGPU.Text;
 /// </summary>
 /// <remarks>
 /// CoreGraphics does not apply font smoothing in an alpha-only context, so each
-/// glyph is drawn black on an opaque white RGB context and coverage is derived
-/// as <c>255 - mean(R, G, B)</c>. The host decides when this provider is used;
+/// glyph is drawn into an opaque RGB context: black on white for dark ink
+/// (coverage <c>255 - mean(R, G, B)</c>) and white on black for light ink
+/// (coverage <c>mean(R, G, B)</c>), because CoreText draws light ink heavier. The result is final coverage
+/// (<see cref="GlyphInfo.HasFinalCoverage"/>). The host decides when this provider is used;
 /// <see cref="CanRasterize"/> only rejects requests it cannot represent.
 /// </remarks>
 public sealed class CoreTextGlyphMaskProvider : IGlyphMaskProvider, IDisposable
@@ -22,7 +24,6 @@ public sealed class CoreTextGlyphMaskProvider : IGlyphMaskProvider, IDisposable
     private readonly object _gate = new();
     private nint _colorSpace;
     private byte[] _pixels = Array.Empty<byte>();
-    private byte[]? _transfer;
     private bool _disposed;
 
     /// <summary>Smallest em size, in physical pixels, sent to CoreText.</summary>
@@ -33,15 +34,6 @@ public sealed class CoreTextGlyphMaskProvider : IGlyphMaskProvider, IDisposable
 
     /// <summary>Enables CoreText font smoothing (stem darkening).</summary>
     public bool FontSmoothing { get; init; } = true;
-
-    /// <summary>
-    /// Gamma the downstream text shader applies to coverage. The provider
-    /// pre-inverts it so CoreText's coverage reaches the screen unchanged.
-    /// </summary>
-    public float ShaderGamma { get; init; } = 1f;
-
-    /// <summary>Contrast the downstream text shader applies; pre-inverted.</summary>
-    public float ShaderContrast { get; init; } = 1f;
 
     public static bool IsSupported => OperatingSystem.IsMacOS();
 
@@ -78,9 +70,10 @@ public sealed class CoreTextGlyphMaskProvider : IGlyphMaskProvider, IDisposable
                 if (context == 0) return false;
                 try
                 {
-                    CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+                    double background = request.LightInk ? 0 : 1;
+                    CGContextSetRGBFillColor(context, background, background, background, 1);
                     CGContextFillRect(context, new CGRect(0, 0, width, height));
-                    CGContextSetRGBFillColor(context, 0, 0, 0, 1);
+                    CGContextSetRGBFillColor(context, 1 - background, 1 - background, 1 - background, 1);
                     CGContextSetAllowsAntialiasing(context, true);
                     CGContextSetShouldAntialias(context, true);
                     CGContextSetAllowsFontSmoothing(context, FontSmoothing);
@@ -105,7 +98,6 @@ public sealed class CoreTextGlyphMaskProvider : IGlyphMaskProvider, IDisposable
                 }
             }
 
-            byte[] transfer = GetTransfer();
             for (int y = 0; y < height; y++)
             {
                 int row = y * bytesPerRow;
@@ -113,27 +105,13 @@ public sealed class CoreTextGlyphMaskProvider : IGlyphMaskProvider, IDisposable
                 for (int x = 0; x < width; x++)
                 {
                     int p = row + x * 4;
-                    int ink = 765 - _pixels[p] - _pixels[p + 1] - _pixels[p + 2];
-                    coverage[dst + x] = transfer[(ink + 1) / 3];
+                    int sum = _pixels[p] + _pixels[p + 1] + _pixels[p + 2];
+                    int ink = request.LightInk ? sum : 765 - sum;
+                    coverage[dst + x] = (byte)((ink + 1) / 3);
                 }
             }
             return true;
         }
-    }
-
-    private byte[] GetTransfer()
-    {
-        if (_transfer != null) return _transfer;
-        var table = new byte[256];
-        float gamma = ShaderGamma > 0f ? ShaderGamma : 1f;
-        float contrast = ShaderContrast > 0f ? ShaderContrast : 1f;
-        for (int i = 0; i < 256; i++)
-        {
-            // Inverse of the shader's pow(clamp(a * contrast), gamma).
-            float a = MathF.Pow(i / 255f, 1f / gamma) / contrast;
-            table[i] = (byte)Math.Clamp((int)MathF.Round(a * 255f), 0, 255);
-        }
-        return _transfer = table;
     }
 
     private unsafe nint GetCoreTextFont(TtfFont font, float pixelSize)

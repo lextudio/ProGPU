@@ -68,7 +68,7 @@ allocated, before the built-in mechanisms.
 ```csharp
 public readonly record struct GlyphMaskRequest(
     TtfFont Font, ushort GlyphIndex, float PixelSize, float SubpixelX,
-    int OriginX, int OriginY, uint Width, uint Height);
+    int OriginX, int OriginY, uint Width, uint Height, bool LightInk = false);
 
 public interface IGlyphMaskProvider
 {
@@ -80,14 +80,20 @@ public interface IGlyphMaskProvider
 - Inputs: the face (`TtfFont`, including its face index in a collection), the
   glyph id ProGPU's shaping produced, the em size in physical pixels, the
   horizontal subpixel phase, and the raster box ProGPU already chose.
-- Output: top-down A8 coverage of exactly `Width * Height` bytes, in the
-  encoding the text shader expects. The origin is implied by the box, so a
-  provider cannot move a glyph.
+- Output: top-down A8 coverage of exactly `Width * Height` bytes. It is final
+  coverage: the atlas marks the entry `GlyphInfo.HasFinalCoverage` and the
+  compositor applies no gamma or contrast to it. The origin is implied by the
+  box, so a provider cannot move a glyph.
+- `LightInk` asks for the mask of light text on a dark background (see below).
 - `CanRasterize` is cheap and decides eligibility; `TryRasterize` may still
   return false (for example when the OS cannot load the face) and the atlas
   then falls back to its own rasterizer for that glyph.
-- `GlyphAtlas.MaskProvider` holds the provider. It can only be set while the
-  cache is empty, because the cache key does not name the provider.
+- `GlyphAtlas.MaskProvider` holds the provider. Changing it calls
+  `GlyphAtlas.Clear()`, which advances the atlas generation, so retained scenes
+  rebuild their glyphs on the next frame; set it between frames.
+- The compositor offers a glyph to the provider only for `Grayscale` text
+  (`allowMaskProvider`). ClearType text would sample a grayscale mask with
+  subpixel offsets, and aliased text has its own threshold transfer.
 - An RGB (LCD) mask is a later extension: it needs a second output format and
   the existing ClearType shader branch, not a different contract shape.
 - The transform input is reduced to "axis-aligned, no transform" in this first
@@ -124,7 +130,10 @@ Only small, axis-aligned text:
 
 ## Cache key: subpixel buckets and DPI
 
-The key is unchanged: `(font instance, glyph id, physical size, subpixelX)`.
+The key stays `(font instance, glyph id, physical size, phase byte)`. The phase
+byte keeps the quarter-pixel phase in bits 0-1; bit 7 marks a provider-eligible
+request and bit 6 light ink, so provider masks, light-ink masks and built-in
+coverage of the same glyph never share an entry.
 
 - Subpixel position: the compositor quantizes the horizontal pen phase to four
   buckets (0, 0.25, 0.5, 0.75 px). The provider receives the bucket's phase and
@@ -135,26 +144,31 @@ The key is unchanged: `(font instance, glyph id, physical size, subpixelX)`.
   displays, or a window moving between them, get separate entries. CoreText is
   always called with the physical size and an identity transform; it never
   sees a DIP size plus a scale.
-- Because the provider is not in the key, the provider is fixed for the life of
-  a `GlyphAtlas`. A policy change (for example the user toggles font
-  smoothing) creates a new atlas or clears it.
+- The provider's identity is not in the key, so changing the provider clears
+  the atlas (see the contract above).
 
 ## Gamma and stem darkening are applied once
 
 CoreText's smoothed mask already contains Apple's stem darkening and its
-intended tone curve. Applying ProGPU's shader transfer on top would darken
-twice. Two options:
+intended tone curve; applying ProGPU's shader transfer on top would darken
+twice. The atlas sets `GlyphInfo.HasFinalCoverage` on provider entries, and
+`Compositor.CompileGlyphRunCommand`/`CompileTextCommand` then encode the glyph
+instance with `GlyphCoverageTransfer.DirectBackgroundExponentStep(16)`. That
+existing transfer computes `alpha = 1 - (1 - coverage)^e` with `e = 1.0`, the
+identity (quantized to bytes), so the shader applies neither the legacy
+`pow(clamp(a * 1.15), 1.43)` nor a command's own transfer. No shader changes.
 
-1. Pre-inversion (prototype): the provider is told the shader's gamma and
-   contrast (`ShaderGamma`, `ShaderContrast`) and stores
-   `a' = a^(1/gamma) / contrast`. The shader's `pow(clamp(a' * contrast),
-   gamma)` then returns `a`. This is exact apart from 8-bit quantization and
-   needs no shader change, but it ties the provider to one transfer.
-2. A coverage-encoding flag (target): `GlyphInfo` records that its coverage is
-   linear, and `CompileGlyphRunCommand` emits identity gamma/contrast for those
-   instances through the existing per-instance text flags. Preferred once the
-   provider ships, because a per-command transfer
-   (`GlyphCoverageTransferPolicy`) can then never re-darken native masks.
+### Light text on dark backgrounds
+
+macOS draws light ink heavier than dark ink. Measured with Menlo through
+`CTLineDraw`, total white ink on black exceeds total black ink on white by
+21-22% at 12-14 px and 12-16% at 24-28 px. A mask rasterized black on white
+and blended as light text would therefore look thinner than AppKit in a dark
+theme. The provider is asked for a separate light-ink mask (`LightInk`): the
+compositor classifies a solid brush with Rec. 709 luma above 0.5 as light, and
+CoreText draws such glyphs white on black, coverage `mean(R, G, B)`. This is
+the luminance-dependent mask selection Skia's documentation describes;
+gradient and other non-solid brushes use the dark-ink mask.
 
 ProGPU's own dilation or emboldening must not be added to native masks either;
 synthetic bold (the compositor's second pass) is unaffected because it is a
@@ -172,8 +186,9 @@ placement offset, not a coverage change.
 - macOS does not apply font smoothing in an alpha-only bitmap context, so each
   glyph is drawn black on an opaque white 32-bit RGB context with smoothing,
   antialiasing and subpixel positioning enabled and subpixel quantization off.
-  Coverage is `255 - mean(R, G, B)`. This is the same technique Skia's macOS
-  scaler context is documented to use.
+  Coverage is `255 - mean(R, G, B)` (dark ink) or `mean(R, G, B)` when drawn
+  white on black (light ink). This is the same technique Skia's macOS scaler
+  context is documented to use.
 - Coverage is copied into the atlas region with `WritePixelsSubRect`, the
   upload path the CPU rasterizer modes already use; GPU-raster failure tickets
   are not taken for such entries.
@@ -187,8 +202,9 @@ placement offset, not a coverage change.
 - Tests that cover the provider compare against references captured per macOS
   major version, or assert structural properties (ink inside the box, matching
   ink between subpixel buckets within a tolerance) rather than exact bytes.
-- LibreWPF's policy should also expose a user-facing opt-out (for example an
-  app switch) so a user can pick the ProGPU rasterizer.
+- LibreWPF exposes the policy as `ProGpuWpfTextRendering.UseNativeGlyphRasterization`
+  (AppContext switch `ProGPU.Wpf.UseNativeGlyphRasterization`), default off; the
+  environment override above wins over it.
 
 ## Linux follow-up
 
@@ -207,19 +223,22 @@ drawn natively by `CTLineDraw`. B matches D in stem weight and shape; A is
 visibly lighter, which is the complaint this work addresses. Advances are
 ProGPU's in A-C and CoreText's in D and agree for this font.
 
+## End-to-end check (2026-12-13)
+
+OpenDevelop's Debug build with LibreWPF's switch on, overlaid with ProGPU
+built from source: Latin text in the editor, document tabs, pad headers and the
+status bar is drawn by CoreText in the light and dark themes, at unchanged
+positions. CJK labels stay on the ProGPU rasterizer (their fallback face is
+declined, most likely as a variable font). On macOS the menu bar is AppKit's
+own and unaffected.
+
 ## Remaining work
 
-1. LibreWPF policy: on macOS create `CoreTextGlyphMaskProvider` and set it on
-   the compositor's atlas before first use, with the opt-out switch; nothing
-   on Windows.
-2. Coverage-encoding flag in `GlyphInfo` and the compositor (option 2 above),
-   replacing pre-inversion.
-3. End-to-end check in OpenDevelop through `dev-overlay.sh`, on light and dark
-   themes (dark text on light and light text on dark respond differently to
-   one linear mask; Skia corrects with luminance-dependent tables, which may be
-   needed for light-on-dark).
-4. Variable-font instances (pass variation coordinates to CoreText) and the
-   native C++/Rust ports if the provider is accepted upstream, as
+1. Variable-font instances: pass the instance's variation coordinates to
+   CoreText (`kCTFontVariationAttribute`) instead of declining them; this also
+   covers the system CJK fallback.
+2. Native C++/Rust ports if the provider is proposed upstream, as
    `CONTRIBUTING.md` requires for cross-implementation features.
-5. First-use cost: one CoreGraphics context per glyph miss; batch misses into
+3. First-use cost: one CoreGraphics context per glyph miss; batch misses into
    one context if profiling shows stalls when a large file first scrolls in.
+4. A Linux provider driven by fontconfig (see above).

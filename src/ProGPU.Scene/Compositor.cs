@@ -614,6 +614,23 @@ public unsafe partial class Compositor : IDisposable
         return (isColorGlyph ? flags + 8f : flags) + 16f * coverageTransfer.Encoding;
     }
 
+    // Provider masks are final coverage. A direct background exponent of 1.0
+    // (step 16) is the identity transfer, so the shader applies neither the
+    // legacy gamma/contrast nor a command's own transfer to them.
+    private static readonly GlyphCoverageTransfer FinalCoverageTransfer =
+        GlyphCoverageTransfer.DirectBackgroundExponentStep(16);
+
+    private static GlyphCoverageTransfer ResolveGlyphCoverageTransfer(
+        in GlyphInfo info,
+        GlyphCoverageTransfer commandTransfer) =>
+        info.HasFinalCoverage ? FinalCoverageTransfer : commandTransfer;
+
+    // Light text on a dark background gets its own provider mask. Only solid
+    // brushes are classified; other brushes use the dark-ink mask.
+    private static bool IsLightTextInk(Brush? brush) =>
+        brush is SolidColorBrush solid &&
+        0.2126f * solid.Color.X + 0.7152f * solid.Color.Y + 0.0722f * solid.Color.Z > 0.5f;
+
     private static float ForceTextUseMvp(float encodedFlags)
     {
         return EncodeTextFlags(
@@ -14073,7 +14090,9 @@ CompilePathStroke:
                 glyphIdx,
                 rasterFontSize,
                 subpixelX,
-                cmd.PreferGlyphAtlas);
+                cmd.PreferGlyphAtlas,
+                allowMaskProvider: cmd.TextRenderingMode == TextRenderingMode.Grayscale,
+                lightInk: IsLightTextInk(cmd.Brush));
             if (info.Width == 0 || info.Height == 0)
             {
                 CompileVectorGlyphFallback(
@@ -14117,7 +14136,7 @@ CompilePathStroke:
                             usesGpuTextStyle
                                 ? TextRenderingMode.Grayscale
                                 : cmd.TextRenderingMode,
-                            info.IsColorBitmap, cmd.GlyphCoverageTransfer)),
+                            info.IsColorBitmap, ResolveGlyphCoverageTransfer(info, cmd.GlyphCoverageTransfer))),
                     BrushIndex = bIdx,
                     Padding = 0f
                 });
@@ -14340,7 +14359,9 @@ CompilePathStroke:
                 glyphIdx,
                 rasterFontSize,
                 subpixelX,
-                cmd.PreferGlyphAtlas);
+                cmd.PreferGlyphAtlas,
+                allowMaskProvider: cmd.TextRenderingMode == TextRenderingMode.Grayscale,
+                lightInk: IsLightTextInk(cmd.Brush));
             if (info.Width == 0 || info.Height == 0)
             {
                 // Capacity fallback keeps the already resolved physical origin. Place
@@ -14395,7 +14416,7 @@ CompilePathStroke:
                             usesGpuTextStyle
                                 ? TextRenderingMode.Grayscale
                                 : cmd.TextRenderingMode,
-                            info.IsColorBitmap, cmd.GlyphCoverageTransfer)),
+                            info.IsColorBitmap, ResolveGlyphCoverageTransfer(info, cmd.GlyphCoverageTransfer))),
                     BrushIndex = bIdx,
                     Padding = 0f
                 });
