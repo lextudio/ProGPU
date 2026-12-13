@@ -22,6 +22,13 @@ public struct GlyphInfo
     public float Advance;
     public float RasterScale;
     public bool IsColorBitmap;
+
+    /// <summary>
+    /// True when an <see cref="IGlyphMaskProvider"/> wrote this glyph's
+    /// coverage. Such coverage is final: the compositor must not apply its
+    /// text gamma or contrast to it.
+    /// </summary>
+    public bool HasFinalCoverage;
     
     // UV coordinates inside the atlas texture
     public Vector2 TexCoordMin;
@@ -126,8 +133,10 @@ public unsafe partial class GlyphAtlas : IDisposable
         Environment.GetEnvironmentVariable("PROGPU_FORCE_BUILTIN_GLYPH_RASTERIZER") == "1";
 
     /// <summary>
-    /// Optional external glyph-coverage source. The cache key does not name the
-    /// provider, so it can only be set before the first glyph is cached.
+    /// Optional external glyph-coverage source, consulted only for glyphs whose
+    /// caller passes <c>allowMaskProvider</c>. Changing it clears the atlas
+    /// (see <see cref="Clear"/>), which advances <see cref="Generation"/> so
+    /// retained scenes rebuild their glyphs. Set it between frames.
     /// </summary>
     public IGlyphMaskProvider? MaskProvider
     {
@@ -135,12 +144,11 @@ public unsafe partial class GlyphAtlas : IDisposable
         set
         {
             if (ReferenceEquals(value, _maskProvider)) return;
-            if (_glyphs.Count != 0)
-                throw new InvalidOperationException(
-                    "A glyph mask provider must be set before any glyph is cached.");
             _maskProvider = value;
+            if (_glyphs.Count != 0) Clear();
         }
     }
+
     private readonly List<GlyphKey> _batchGlyphUsages = new();
     private readonly HashSet<GlyphKey> _glyphResidencyScratch = new();
     private sealed class FontGpuData
@@ -1054,11 +1062,22 @@ public unsafe partial class GlyphAtlas : IDisposable
         ushort glyphIdx,
         float size,
         byte subpixelX = 0,
-        bool preferGlyphAtlas = false)
+        bool preferGlyphAtlas = false,
+        bool allowMaskProvider = false,
+        bool lightInk = false)
     {
         if (_isDisposed) throw new ObjectDisposedException(nameof(GlyphAtlas));
-        
-        var key = new GlyphKey(font, glyphIdx, size, subpixelX);
+
+        // Provider coverage and built-in coverage of one glyph differ, so a
+        // provider-eligible request gets its own key: bit 7 of the phase byte
+        // marks provider coverage and bit 6 light ink (the phase uses 0-3).
+        var maskProvider = allowMaskProvider && !ForceBuiltInRasterizer &&
+            _maskProvider is { } candidate && candidate.CanRasterize(font, glyphIdx, size)
+                ? candidate
+                : null;
+        var key = new GlyphKey(font, glyphIdx, size,
+            maskProvider == null ? subpixelX
+                : (byte)(subpixelX | 0x80 | (lightInk ? 0x40 : 0)));
         if (_glyphs.TryGetValue(key, out var cached))
         {
             // Capacity sentinels are retryable on a later frame. A newly visible glyph
@@ -1217,14 +1236,13 @@ public unsafe partial class GlyphAtlas : IDisposable
                                 return info;
                             }
 
-                            var maskProvider = ForceBuiltInRasterizer ? null : _maskProvider;
-                            if (maskProvider != null &&
-                                maskProvider.CanRasterize(font, glyphIdx, size))
+                            if (maskProvider != null)
                             {
                                 byte[] providedCoverage = new byte[checked((int)(gW * gH))];
                                 if (maskProvider.TryRasterize(
                                         new GlyphMaskRequest(font, glyphIdx, size,
-                                            subpixelX * 0.25f, xStart, yStart, gW, gH),
+                                            subpixelX * 0.25f, xStart, yStart, gW, gH,
+                                            lightInk),
                                         providedCoverage))
                                 {
                                     _atlasTexture.WritePixelsSubRect(
@@ -1303,7 +1321,9 @@ public unsafe partial class GlyphAtlas : IDisposable
                                 TexCoordMin = uvMin,
                                 TexCoordMax = uvMax,
                                 AtlasRegionWidth = regionWidth,
-                                AtlasRegionHeight = regionHeight
+                                AtlasRegionHeight = regionHeight,
+                                HasFinalCoverage = coverageWrittenOnCpu &&
+                                    maskProvider != null
                             };
                         }
                     }
