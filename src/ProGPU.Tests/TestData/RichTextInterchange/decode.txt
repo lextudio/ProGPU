@@ -1,0 +1,52 @@
+> (empty)
+  paragraph 0+0 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+> not rtf
+  "not rtf" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  paragraph 0+7 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+> {\rtf1\ansi\deff1\deflang1033\deftab360{\fonttbl{\f0\fnil A;}{\f1\fswiss B C;}}{\colortbl;\red1\green2\blue3;\red255\green255\blue0;}\pard\qc\li720\fi-360\sb120\sl360\slmult1 x\b y\b0\i z\i0\ul u\ulnone\uldb d\par \pard\cf1\highlight2\fs40\f0 \'80\'e9\~\_ \plain p\par}
+  "x" font=B C size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang=en-US sub=False sup=False flow= object=
+  "y" font=B C size=12 fg=- bg=- b=True i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang=en-US sub=False sup=False flow= object=
+  "z" font=B C size=12 fg=- bg=- b=False i=True u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang=en-US sub=False sup=False flow= object=
+  "u" font=B C size=12 fg=- bg=- b=False i=False u=True/Single s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang=en-US sub=False sup=False flow= object=
+  "d\n" font=B C size=12 fg=- bg=- b=False i=False u=True/Double s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang=en-US sub=False sup=False flow= object=
+  "\u20AC\u00E9\u00A0\u2011 " font=A size=20 fg=1,2,3,1 bg=255,255,0,1 b=False i=False u=True/Double s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang=en-US sub=False sup=False flow= object=
+  "p\n" font=B C size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang=en-US sub=False sup=False flow= object=
+  paragraph 0+5 row=False edges=- align=Center fi=-18 li=36 ri=0 sb=6 sa=0 line=OneAndHalf/1.5 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=18 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  paragraph 6+6 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=18 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  paragraph 13+0 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=18 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  "(default)" font=B C size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang=en-US sub=False sup=False flow= object=
+  default align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=18 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+> {\rtf1\uc1  3?\u-10179?\u-8704?\uc2\u169??{\*\generator skip;}{\info{\title no}}a\line b\tab c\\\{\}}
+  "\u20013?\uD83D\uDE00\u00A9a\nb\tc\{}" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  paragraph 0+14 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  "(default)" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  default align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+> {\rtf1{\*\listtable{\list\listtemplateid1{\listlevel\levelnfc23}{\listlevel\levelnfc2}\listid7}}{\*\listoverridetable{\listoverride\listid7\listoverridecount0\ls1}}\pard\ls1\ilvl1 item\par\pard{\pn\pnlvlbody\pnucltr\pnstart3}other}
+  "item\nother" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  paragraph 0+4 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=LowercaseRoman/1/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  paragraph 5+5 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=UppercaseEnglishLetter/0/3/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  "(default)" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  default align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+> {\rtf1{\colortbl;\red9\green8\blue7;}\trowd\rtlrow\clpadl100\clbrdrt\brdrs\brdrw30\brdrcf1\clmgf\clcbpat1\cellx1000\clmrg\cellx2000\clvmgf\cellx3000\intbl one\cell\cell three\cell\row\pard after}
+  "one\tthree\nafter" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  paragraph 0+9 row=True edges=50;100;150 align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=On list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=True edges=50;100;150 pad=5 border=1.5/9,8,7,1 cells=9,8,7,1;- spans=2;1 merge=0;1 style=Normal
+  paragraph 10+5 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  "(default)" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  default align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+> {\rtf1{\field{\*\fldinst HYPERLINK "https://example.test/x"}{\fldrslt link}} {\pict\pngblip\picw4\pich5\picwgoal80\pichgoal100 89504e47} tail}
+  "link" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link=https://example.test/x sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  " " font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  "\uFFFC" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=4x5@5 Baseline Image 89504E47
+  " tail" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  paragraph 0+11 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  "(default)" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  default align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+> {\rtf1\pard\tqr\tldot\tx1440\tqdec\tx2880\sl-300\keep\keepn\pagebb\nowidctlpar\rtlpar\rtlch\v\protect\caps\scaps\outl\strike\super s\nosupersub\up6 u\dn4 d\expndtw30 e\lang1041 j}
+  "s" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=True link= sp=0 base=0 hide=True prot=True caps=True/True out=True lang= sub=False sup=True flow=RightToLeft object=
+  "u" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=True link= sp=0 base=3 hide=True prot=True caps=True/True out=True lang= sub=False sup=False flow=RightToLeft object=
+  "d" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=True link= sp=0 base=-2 hide=True prot=True caps=True/True out=True lang= sub=False sup=False flow=RightToLeft object=
+  "e" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=True link= sp=1.5 base=-2 hide=True prot=True caps=True/True out=True lang= sub=False sup=False flow=RightToLeft object=
+  "j" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=True link= sp=1.5 base=-2 hide=True prot=True caps=True/True out=True lang=ja-JP sub=False sup=False flow=RightToLeft object=
+  paragraph 0+5 row=False edges=- align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Exactly/15 keep=On/On/On/Off rtl=On list=Undefined/0/1/Period/Left/0 tabs=72:Right:Dots;144:Decimal:Spaces deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal
+  "(default)" font=Probe Sans size=12 fg=- bg=- b=False i=False u=False/None s=False link= sp=0 base=0 hide=False prot=False caps=False/False out=False lang= sub=False sup=False flow= object=
+  default align=Undefined fi=0 li=0 ri=0 sb=0 sa=0 line=Single/0 keep=Off/Off/Off/On rtl=Undefined list=Undefined/0/1/Period/Left/0 tabs= deftab=36 row=False edges=- pad=8 border=1/- cells= spans= merge= style=Normal

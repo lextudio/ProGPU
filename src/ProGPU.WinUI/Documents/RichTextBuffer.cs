@@ -1,29 +1,27 @@
-using System;
-using System.Collections.Generic;
 using System.Text;
-using ProGPU.Text;
-using ProGPU.Vector;
 
-namespace Microsoft.UI.Xaml.Documents;
+namespace ProGPU.RichText;
 
 /// <summary>
 /// Run-oriented mutable storage for rich editing. Inserts, deletes, formatting, and
 /// undo operate on styled spans rather than materializing one object per character.
 /// </summary>
-public sealed class RichTextBuffer
+public sealed class StyledTextBuffer<TSpan, TStyle>
+    where TSpan : struct, IStyledTextSpan<TSpan, TStyle>
+    where TStyle : IEquatable<TStyle>
 {
     private const int MaxCoalescedTextLength = 4096;
-    private List<RichTextSpan> _spans = new();
-    private List<RichTextSpan> _scratchSpans = new();
+    private List<TSpan> _spans = new();
+    private List<TSpan> _scratchSpans = new();
     private int _length;
     private long _version;
     private string? _cachedText;
-    private RichTextBufferChange _pendingChange;
+    private StyledTextChange _pendingChange;
     private bool _hasPendingChange;
 
-    internal event Action<RichTextBufferChange>? TextReplaced;
+    public event Action<StyledTextChange>? TextReplaced;
 
-    public IReadOnlyList<RichTextSpan> Spans => _spans;
+    public IReadOnlyList<TSpan> Spans => _spans;
     public int Length => _length;
     public long Version => _version;
 
@@ -37,13 +35,13 @@ public sealed class RichTextBuffer
         }
     }
 
-    public void Reset(IEnumerable<RichTextSpan> spans)
+    public void Reset(IEnumerable<TSpan> spans)
     {
         ArgumentNullException.ThrowIfNull(spans);
         int oldLength = _length;
         _spans.Clear();
         _length = 0;
-        foreach (RichTextSpan span in spans)
+        foreach (TSpan span in spans)
         {
             if (string.IsNullOrEmpty(span.Text)) continue;
             AppendCoalesced(span);
@@ -53,18 +51,18 @@ public sealed class RichTextBuffer
         Changed();
     }
 
-    public void SetText(string? text, RichTextStyle style)
+    public void SetText(string? text, TStyle style)
     {
         text ??= string.Empty;
         int oldLength = _length;
         _spans.Clear();
         _length = text.Length;
-        if (text.Length > 0) _spans.Add(new RichTextSpan(text, style));
+        if (text.Length > 0) _spans.Add(TSpan.Create(text, style));
         RegisterChange(0, oldLength, _length, textChanged: true, requiresFullProjection: true);
         Changed();
     }
 
-    public RichTextStyle GetStyleAt(int position, RichTextStyle fallback)
+    public TStyle GetStyleAt(int position, TStyle fallback)
     {
         if (_spans.Count == 0) return fallback;
         int clamped = Math.Clamp(position, 0, _length);
@@ -73,30 +71,30 @@ public sealed class RichTextBuffer
         return _spans[spanIndex].Style;
     }
 
-    public void Insert(int position, string? text, RichTextStyle style)
+    public void Insert(int position, string? text, TStyle style)
     {
         text ??= string.Empty;
         if (text.Length == 0) return;
         position = Math.Clamp(position, 0, _length);
         if (_spans.Count == 0 || position == _length)
         {
-            AppendCoalesced(new RichTextSpan(text, style));
+            AppendCoalesced(TSpan.Create(text, style));
         }
         else
         {
             Locate(position, allowEnd: true, out int spanIndex, out int offset);
-            RichTextSpan current = _spans[spanIndex];
+            TSpan current = _spans[spanIndex];
             if (offset == 0)
             {
-                _spans.Insert(spanIndex, new RichTextSpan(text, style));
+                _spans.Insert(spanIndex, TSpan.Create(text, style));
             }
             else
             {
-                _spans[spanIndex] = new RichTextSpan(current.Text[..offset], current.Style);
-                _spans.Insert(spanIndex + 1, new RichTextSpan(text, style));
+                _spans[spanIndex] = TSpan.Create(current.Text[..offset], current.Style);
+                _spans.Insert(spanIndex + 1, TSpan.Create(text, style));
                 if (offset < current.Text.Length)
                 {
-                    _spans.Insert(spanIndex + 2, new RichTextSpan(current.Text[offset..], current.Style));
+                    _spans.Insert(spanIndex + 2, TSpan.Create(current.Text[offset..], current.Style));
                 }
             }
             CoalesceAround(Math.Max(0, spanIndex - 1));
@@ -112,11 +110,11 @@ public sealed class RichTextBuffer
         length = Math.Clamp(length, 0, _length - start);
         if (length == 0) return;
         int end = start + length;
-        List<RichTextSpan> replacement = PrepareScratch(_spans.Count);
+        List<TSpan> replacement = PrepareScratch(_spans.Count);
         int cursor = 0;
         for (int index = 0; index < _spans.Count; index++)
         {
-            RichTextSpan span = _spans[index];
+            TSpan span = _spans[index];
             int spanStart = cursor;
             int spanEnd = cursor + span.Text.Length;
             if (spanEnd <= start || spanStart >= end)
@@ -128,9 +126,9 @@ public sealed class RichTextBuffer
                 int keepBefore = Math.Max(0, start - spanStart);
                 int keepAfterStart = Math.Clamp(end - spanStart, 0, span.Text.Length);
                 if (keepBefore > 0)
-                    AddCoalesced(replacement, new RichTextSpan(span.Text[..keepBefore], span.Style));
+                    AddCoalesced(replacement, TSpan.Create(span.Text[..keepBefore], span.Style));
                 if (keepAfterStart < span.Text.Length)
-                    AddCoalesced(replacement, new RichTextSpan(span.Text[keepAfterStart..], span.Style));
+                    AddCoalesced(replacement, TSpan.Create(span.Text[keepAfterStart..], span.Style));
             }
             cursor = spanEnd;
         }
@@ -140,18 +138,18 @@ public sealed class RichTextBuffer
         Changed();
     }
 
-    public void SetStyle(int start, int length, Func<RichTextStyle, RichTextStyle> transform)
+    public void SetStyle(int start, int length, Func<TStyle, TStyle> transform)
     {
         ArgumentNullException.ThrowIfNull(transform);
         start = Math.Clamp(start, 0, _length);
         length = Math.Clamp(length, 0, _length - start);
         if (length == 0) return;
         int end = start + length;
-        List<RichTextSpan> replacement = PrepareScratch(_spans.Count + 2);
+        List<TSpan> replacement = PrepareScratch(_spans.Count + 2);
         int cursor = 0;
         for (int index = 0; index < _spans.Count; index++)
         {
-            RichTextSpan span = _spans[index];
+            TSpan span = _spans[index];
             int spanStart = cursor;
             int spanEnd = cursor + span.Text.Length;
             if (spanEnd <= start || spanStart >= end)
@@ -163,12 +161,12 @@ public sealed class RichTextBuffer
                 int selectedStart = Math.Max(start, spanStart) - spanStart;
                 int selectedEnd = Math.Min(end, spanEnd) - spanStart;
                 if (selectedStart > 0)
-                    AddCoalesced(replacement, new RichTextSpan(span.Text[..selectedStart], span.Style));
-                AddCoalesced(replacement, new RichTextSpan(
+                    AddCoalesced(replacement, TSpan.Create(span.Text[..selectedStart], span.Style));
+                AddCoalesced(replacement, TSpan.Create(
                     span.Text[selectedStart..selectedEnd],
                     transform(span.Style)));
                 if (selectedEnd < span.Text.Length)
-                    AddCoalesced(replacement, new RichTextSpan(span.Text[selectedEnd..], span.Style));
+                    AddCoalesced(replacement, TSpan.Create(span.Text[selectedEnd..], span.Style));
             }
             cursor = spanEnd;
         }
@@ -177,7 +175,7 @@ public sealed class RichTextBuffer
         Changed();
     }
 
-    public bool AllStyles(int start, int length, Func<RichTextStyle, bool> predicate)
+    public bool AllStyles(int start, int length, Func<TStyle, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
         start = Math.Clamp(start, 0, _length);
@@ -187,7 +185,7 @@ public sealed class RichTextBuffer
         int cursor = 0;
         for (int index = 0; index < _spans.Count; index++)
         {
-            RichTextSpan span = _spans[index];
+            TSpan span = _spans[index];
             int spanEnd = cursor + span.Text.Length;
             if (spanEnd > start && cursor < end && !predicate(span.Style)) return false;
             if (cursor >= end) break;
@@ -196,7 +194,7 @@ public sealed class RichTextBuffer
         return true;
     }
 
-    public bool AnyStyle(int start, int length, Func<RichTextStyle, bool> predicate)
+    public bool AnyStyle(int start, int length, Func<TStyle, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
         start = Math.Clamp(start, 0, _length);
@@ -206,7 +204,7 @@ public sealed class RichTextBuffer
         int cursor = 0;
         for (int index = 0; index < _spans.Count; index++)
         {
-            RichTextSpan span = _spans[index];
+            TSpan span = _spans[index];
             int spanEnd = cursor + span.Text.Length;
             if (spanEnd > start && cursor < end && predicate(span.Style)) return true;
             if (cursor >= end) break;
@@ -233,24 +231,24 @@ public sealed class RichTextBuffer
     }
 
     /// <summary>Copies only the span descriptors intersecting a range; strings are shared.</summary>
-    public RichTextSpan[] GetSpans(int start, int length)
+    public TSpan[] GetSpans(int start, int length)
     {
         start = Math.Clamp(start, 0, _length);
         length = Math.Clamp(length, 0, _length - start);
-        if (length == 0) return Array.Empty<RichTextSpan>();
+        if (length == 0) return Array.Empty<TSpan>();
 
         int end = start + length;
-        var result = new List<RichTextSpan>();
+        var result = new List<TSpan>();
         int cursor = 0;
         for (int index = 0; index < _spans.Count && cursor < end; index++)
         {
-            RichTextSpan span = _spans[index];
+            TSpan span = _spans[index];
             int spanEnd = cursor + span.Text.Length;
             if (spanEnd > start)
             {
                 int localStart = Math.Max(start, cursor) - cursor;
                 int localEnd = Math.Min(end, spanEnd) - cursor;
-                AddCoalesced(result, new RichTextSpan(span.Text[localStart..localEnd], span.Style));
+                AddCoalesced(result, TSpan.Create(span.Text[localStart..localEnd], span.Style));
             }
             cursor = spanEnd;
         }
@@ -258,7 +256,7 @@ public sealed class RichTextBuffer
     }
 
     /// <summary>Replaces a range with styled spans in one linear, versioned transaction.</summary>
-    public int Replace(int start, int length, IReadOnlyList<RichTextSpan> replacement)
+    public int Replace(int start, int length, IReadOnlyList<TSpan> replacement)
     {
         ArgumentNullException.ThrowIfNull(replacement);
         start = Math.Clamp(start, 0, _length);
@@ -268,12 +266,12 @@ public sealed class RichTextBuffer
         for (int index = 0; index < replacement.Count; index++)
             replacementLength = checked(replacementLength + (replacement[index].Text?.Length ?? 0));
 
-        List<RichTextSpan> result = PrepareScratch(_spans.Count + replacement.Count + 2);
+        List<TSpan> result = PrepareScratch(_spans.Count + replacement.Count + 2);
         int cursor = 0;
         bool inserted = false;
         for (int index = 0; index < _spans.Count; index++)
         {
-            RichTextSpan span = _spans[index];
+            TSpan span = _spans[index];
             int spanStart = cursor;
             int spanEnd = cursor + span.Text.Length;
             if (spanEnd <= start)
@@ -285,7 +283,7 @@ public sealed class RichTextBuffer
                 if (!inserted)
                 {
                     if (spanStart < start)
-                        AddCoalesced(result, new RichTextSpan(span.Text[..(start - spanStart)], span.Style));
+                        AddCoalesced(result, TSpan.Create(span.Text[..(start - spanStart)], span.Style));
                     AppendReplacement(result, replacement);
                     inserted = true;
                 }
@@ -296,7 +294,7 @@ public sealed class RichTextBuffer
                 }
                 else if (spanEnd > end)
                 {
-                    AddCoalesced(result, new RichTextSpan(span.Text[(end - spanStart)..], span.Style));
+                    AddCoalesced(result, TSpan.Create(span.Text[(end - spanStart)..], span.Style));
                 }
             }
             cursor = spanEnd;
@@ -310,9 +308,9 @@ public sealed class RichTextBuffer
         return replacementLength;
     }
 
-    public RichTextBufferSnapshot CreateSnapshot() => new(_spans.ToArray(), _length);
+    public StyledTextSnapshot<TSpan> CreateSnapshot() => new(_spans.ToArray(), _length);
 
-    public void Restore(RichTextBufferSnapshot snapshot)
+    public void Restore(StyledTextSnapshot<TSpan> snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         int oldLength = _length;
@@ -323,7 +321,7 @@ public sealed class RichTextBuffer
         Changed();
     }
 
-    internal bool TryConsumeChange(out RichTextBufferChange change)
+    public bool TryConsumeChange(out StyledTextChange change)
     {
         change = _pendingChange;
         bool result = _hasPendingChange;
@@ -332,7 +330,7 @@ public sealed class RichTextBuffer
         return result;
     }
 
-    internal int FindParagraphStart(int position)
+    public int FindParagraphStart(int position)
     {
         position = Math.Clamp(position, 0, _length);
         if (position == 0 || _spans.Count == 0) return 0;
@@ -353,7 +351,7 @@ public sealed class RichTextBuffer
         return 0;
     }
 
-    internal int FindParagraphEndIncludingSeparator(int position)
+    public int FindParagraphEndIncludingSeparator(int position)
     {
         position = Math.Clamp(position, 0, _length);
         if (position == _length || _spans.Count == 0) return _length;
@@ -395,23 +393,23 @@ public sealed class RichTextBuffer
         offset = _spans.Count == 0 ? 0 : _spans[^1].Text.Length;
     }
 
-    private void AppendCoalesced(RichTextSpan span) => AddCoalesced(_spans, span);
+    private void AppendCoalesced(TSpan span) => AddCoalesced(_spans, span);
 
-    private static void AppendReplacement(List<RichTextSpan> destination, IReadOnlyList<RichTextSpan> replacement)
+    private static void AppendReplacement(List<TSpan> destination, IReadOnlyList<TSpan> replacement)
     {
         for (int index = 0; index < replacement.Count; index++)
             AddCoalesced(destination, replacement[index]);
     }
 
-    private static void AddCoalesced(List<RichTextSpan> destination, RichTextSpan span)
+    private static void AddCoalesced(List<TSpan> destination, TSpan span)
     {
         if (span.Text.Length == 0) return;
         if (destination.Count > 0 &&
             destination[^1].Style.Equals(span.Style) &&
             destination[^1].Text.Length + span.Text.Length <= MaxCoalescedTextLength)
         {
-            RichTextSpan previous = destination[^1];
-            destination[^1] = new RichTextSpan(previous.Text + span.Text, previous.Style);
+            TSpan previous = destination[^1];
+            destination[^1] = TSpan.Create(previous.Text + span.Text, previous.Style);
         }
         else
         {
@@ -426,7 +424,7 @@ public sealed class RichTextBuffer
             if (_spans[index].Style.Equals(_spans[index + 1].Style) &&
                 _spans[index].Text.Length + _spans[index + 1].Text.Length <= MaxCoalescedTextLength)
             {
-                _spans[index] = new RichTextSpan(
+                _spans[index] = TSpan.Create(
                     _spans[index].Text + _spans[index + 1].Text,
                     _spans[index].Style);
                 _spans.RemoveAt(index + 1);
@@ -438,16 +436,16 @@ public sealed class RichTextBuffer
         }
     }
 
-    private List<RichTextSpan> PrepareScratch(int capacity)
+    private List<TSpan> PrepareScratch(int capacity)
     {
         _scratchSpans.Clear();
         if (_scratchSpans.Capacity < capacity) _scratchSpans.Capacity = capacity;
         return _scratchSpans;
     }
 
-    private void SwapInScratch(List<RichTextSpan> replacement)
+    private void SwapInScratch(List<TSpan> replacement)
     {
-        List<RichTextSpan> previous = _spans;
+        List<TSpan> previous = _spans;
         _spans = replacement;
         _scratchSpans = previous;
         _scratchSpans.Clear();
@@ -466,11 +464,11 @@ public sealed class RichTextBuffer
         bool textChanged,
         bool requiresFullProjection = false)
     {
-        var change = new RichTextBufferChange(start, oldLength, newLength, textChanged, requiresFullProjection);
+        var change = new StyledTextChange(start, oldLength, newLength, textChanged, requiresFullProjection);
         if (textChanged) TextReplaced?.Invoke(change);
         if (_hasPendingChange)
         {
-            _pendingChange = new RichTextBufferChange(
+            _pendingChange = new StyledTextChange(
                 Math.Min(_pendingChange.Start, start),
                 _pendingChange.OldLength,
                 _pendingChange.NewLength,
