@@ -1,12 +1,10 @@
-using System;
-using System.Collections.Generic;
-using System.Text;
-using ProGPU.Text;
-using ProGPU.Vector;
+namespace ProGPU.RichText;
 
-namespace Microsoft.UI.Xaml.Documents;
-
-internal readonly record struct RichTextBufferChange(
+/// <summary>
+/// One buffer edit. <paramref name="RequiresFullProjection"/> is true when the edit replaced the whole content or
+/// merged several edits, so the range alone does not describe it.
+/// </summary>
+public readonly record struct StyledTextChange(
     int Start,
     int OldLength,
     int NewLength,
