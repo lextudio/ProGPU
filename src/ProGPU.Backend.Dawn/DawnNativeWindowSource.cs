@@ -13,7 +13,8 @@ public enum DawnNativeWindowKind
     Xlib = 1,
     Android = 2,
     MetalLayer = 3,
-    Wayland = 4
+    Wayland = 4,
+    CoreWindow = 5
 }
 
 /// <summary>
@@ -53,6 +54,7 @@ public sealed unsafe partial class DawnNativeWindowSource : IDisposable
         Kind switch
         {
             DawnNativeWindowKind.Win32 => BackendType.D3D12,
+            DawnNativeWindowKind.CoreWindow => BackendType.D3D12,
             DawnNativeWindowKind.MetalLayer => BackendType.Metal,
             _ => BackendType.Vulkan
         };
@@ -61,6 +63,7 @@ public sealed unsafe partial class DawnNativeWindowSource : IDisposable
         Kind switch
         {
             DawnNativeWindowKind.Win32 => "Dawn D3D12",
+            DawnNativeWindowKind.CoreWindow => "Dawn D3D12/CoreWindow",
             DawnNativeWindowKind.Xlib => "Dawn Vulkan/Xlib",
             DawnNativeWindowKind.Wayland => "Dawn Vulkan/Wayland",
             DawnNativeWindowKind.Android => "Dawn Vulkan/Android",
@@ -92,6 +95,33 @@ public sealed unsafe partial class DawnNativeWindowSource : IDisposable
             DawnNativeWindowKind.Win32,
             hinstance,
             hwnd,
+            ownsDisplay: false);
+    }
+
+    /// <summary>
+    /// Borrows a UWP <c>Windows.UI.Core.CoreWindow</c>, given as the COM
+    /// interface pointer of the window object. Dawn creates a DXGI swap chain
+    /// for it; the caller keeps the CoreWindow alive for the source lifetime.
+    /// </summary>
+    public static DawnNativeWindowSource CreateCoreWindow(
+        nint coreWindow)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(
+                "A Dawn CoreWindow surface requires Windows.");
+        }
+        if (coreWindow == 0)
+        {
+            throw new ArgumentException(
+                "A valid CoreWindow is required.",
+                nameof(coreWindow));
+        }
+
+        return new DawnNativeWindowSource(
+            DawnNativeWindowKind.CoreWindow,
+            0,
+            coreWindow,
             ownsDisplay: false);
     }
 
@@ -309,6 +339,8 @@ public sealed unsafe partial class DawnNativeWindowSource : IDisposable
         {
             DawnNativeWindowKind.Win32 =>
                 CreateWin32Surface(instance),
+            DawnNativeWindowKind.CoreWindow =>
+                CreateCoreWindowSurface(instance),
             DawnNativeWindowKind.Xlib =>
                 CreateXlibSurface(instance),
             DawnNativeWindowKind.Wayland =>
@@ -332,6 +364,25 @@ public sealed unsafe partial class DawnNativeWindowSource : IDisposable
             },
             Hinstance = (void*)_displayOrInstance,
             Hwnd = (void*)_window
+        };
+        var descriptor = new SurfaceDescriptorFFI
+        {
+            NextInChain = &source.Chain
+        };
+        return instance.CreateSurface(descriptor);
+    }
+
+    private SurfaceHandle CreateCoreWindowSurface(
+        InstanceHandle instance)
+    {
+        var source = new SurfaceDescriptorFromWindowsCoreWindowFFI
+        {
+            Chain = new ChainedStruct
+            {
+                SType =
+                    SType.SurfaceDescriptorFromWindowsCoreWindow
+            },
+            CoreWindow = (void*)_window
         };
         var descriptor = new SurfaceDescriptorFFI
         {
@@ -511,4 +562,15 @@ public sealed unsafe partial class DawnNativeWindowSource : IDisposable
         nint receiver,
         nint selector,
         double value);
+}
+
+/// <summary>
+/// Dawn's chained surface descriptor for a UWP CoreWindow. WebGPUSharp names the
+/// <see cref="SType"/> value but ships no struct for it.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct SurfaceDescriptorFromWindowsCoreWindowFFI
+{
+    public ChainedStruct Chain;
+    public void* CoreWindow;
 }
