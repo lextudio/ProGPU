@@ -19,9 +19,16 @@ public static unsafe class NativeDawnAdapter
     public const uint RequiredProviderAbiVersion = 2;
     public const uint BackendAbi = 2;
 
-    static NativeDawnAdapter()
+    /// <summary>
+    /// Registers the mobile import resolver when this assembly loads, before any
+    /// P/Invoke in it runs: the text, geometry and document imports in
+    /// <see cref="NativeMethods"/> may be called before this type is touched.
+    /// </summary>
+    [ModuleInitializer]
+    internal static void RegisterMobileImportResolver()
     {
-        if (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst())
+        if (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() ||
+            OperatingSystem.IsAndroid())
         {
             NativeLibrary.SetDllImportResolver(
                 typeof(NativeDawnAdapter).Assembly,
@@ -137,14 +144,38 @@ public static unsafe class NativeDawnAdapter
         }
     }
 
+    /// <summary>
+    /// The mobile lane ships one C++ library, progpu_native_dawn, which also
+    /// carries the engine behind <see cref="NativeMethods.LibraryName"/>
+    /// (progpu_native): statically linked into the app on iOS, and
+    /// libprogpu_native_dawn.so on Android. Map both import names to it.
+    /// </summary>
     private static nint ResolveNativeRendererImport(
         string libraryName,
         System.Reflection.Assembly assembly,
-        DllImportSearchPath? searchPath) =>
-        string.Equals(
-            libraryName,
-            NativeDawnMethods.LibraryName,
-            StringComparison.Ordinal)
-            ? NativeLibrary.GetMainProgramHandle()
+        DllImportSearchPath? searchPath)
+    {
+        bool renderer = string.Equals(
+            libraryName, NativeDawnMethods.LibraryName, StringComparison.Ordinal);
+        bool engine = string.Equals(
+            libraryName, NativeMethods.LibraryName, StringComparison.Ordinal);
+        if (!renderer && !engine)
+        {
+            return 0;
+        }
+        if (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst())
+        {
+            return NativeLibrary.GetMainProgramHandle();
+        }
+        // Android: a separately shipped libprogpu_native.so still wins.
+        if (engine &&
+            NativeLibrary.TryLoad("libprogpu_native.so", out nint engineLibrary))
+        {
+            return engineLibrary;
+        }
+        return engine &&
+               NativeLibrary.TryLoad("libprogpu_native_dawn.so", out nint library)
+            ? library
             : 0;
+    }
 }

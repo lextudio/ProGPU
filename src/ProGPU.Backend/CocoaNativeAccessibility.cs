@@ -1438,12 +1438,33 @@ internal static unsafe partial class CocoaNativeAccessibility
     [LibraryImport("/usr/lib/libSystem.B.dylib")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial int pthread_main_np();
-    [LibraryImport("/System/Library/Frameworks/AppKit.framework/AppKit", EntryPoint = "NSAccessibilityPostNotification")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    private static partial void PostAccessibilityNotification(nint element, nint notification);
-    [LibraryImport("/System/Library/Frameworks/AppKit.framework/AppKit", EntryPoint = "NSAccessibilityPostNotificationWithUserInfo")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    private static partial void PostAccessibilityNotificationWithUserInfo(nint element, nint notification, nint userInfo);
+    // AppKit is resolved at run time, not through [LibraryImport]: the iOS and Mac Catalyst linkers turn every static import of
+    // /System/Library/Frameworks/X.framework into "-framework X", and AppKit does not exist in the iOS SDK, so an app that only
+    // references this assembly would fail to link.
+    private const string AppKit = "/System/Library/Frameworks/AppKit.framework/AppKit";
+    private static nint s_postNotification;
+    private static nint s_postNotificationWithUserInfo;
+
+    private static nint AppKitExport(ref nint cache, string name)
+    {
+        if (cache == 0 && NativeLibrary.TryLoad(AppKit, out nint appKit) && NativeLibrary.TryGetExport(appKit, name, out nint export))
+            cache = export;
+        return cache;
+    }
+
+    private static void PostAccessibilityNotification(nint element, nint notification)
+    {
+        nint function = AppKitExport(ref s_postNotification, "NSAccessibilityPostNotification");
+        if (function != 0)
+            ((delegate* unmanaged[Cdecl]<nint, nint, void>)function)(element, notification);
+    }
+
+    private static void PostAccessibilityNotificationWithUserInfo(nint element, nint notification, nint userInfo)
+    {
+        nint function = AppKitExport(ref s_postNotificationWithUserInfo, "NSAccessibilityPostNotificationWithUserInfo");
+        if (function != 0)
+            ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)function)(element, notification, userInfo);
+    }
     [LibraryImport(ObjC)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial nint objc_getClass(byte* name);
