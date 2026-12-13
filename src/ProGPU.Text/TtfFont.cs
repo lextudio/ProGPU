@@ -327,13 +327,20 @@ public partial class TtfFont
 
     public IReadOnlyList<string> GetOpenTypeFeatureTags() => OpenTypeTextShaper.GetFeatureTags(this);
 
-    public TtfFont(string filePath) : this(CreateFileStorage(filePath), 0, null, null)
+    public TtfFont(string filePath) : this(filePath, 0)
     {
     }
 
     public TtfFont(string filePath, int faceIndex) : this(CreateFileStorage(filePath), faceIndex, null, null)
     {
+        FilePath = Path.GetFullPath(filePath);
     }
+
+    /// <summary>
+    /// The full path of the file this font was loaded from, or <see langword="null"/> when it was
+    /// loaded from memory or a resource. Variation instances keep the path of their file.
+    /// </summary>
+    public string? FilePath { get; private set; }
 
     public static TtfFont LoadEmbeddedResource(
         Assembly assembly,
