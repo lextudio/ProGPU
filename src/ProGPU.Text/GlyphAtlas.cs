@@ -115,6 +115,32 @@ public unsafe partial class GlyphAtlas : IDisposable
     }
 
     private readonly Dictionary<GlyphKey, CachedGlyph> _glyphs = new();
+    private IGlyphMaskProvider? _maskProvider;
+
+    /// <summary>
+    /// Set <c>PROGPU_FORCE_BUILTIN_GLYPH_RASTERIZER=1</c> to ignore every
+    /// <see cref="MaskProvider"/>, keeping screenshot and pixel tests on the
+    /// deterministic ProGPU rasterizer.
+    /// </summary>
+    public static bool ForceBuiltInRasterizer { get; set; } =
+        Environment.GetEnvironmentVariable("PROGPU_FORCE_BUILTIN_GLYPH_RASTERIZER") == "1";
+
+    /// <summary>
+    /// Optional external glyph-coverage source. The cache key does not name the
+    /// provider, so it can only be set before the first glyph is cached.
+    /// </summary>
+    public IGlyphMaskProvider? MaskProvider
+    {
+        get => _maskProvider;
+        set
+        {
+            if (ReferenceEquals(value, _maskProvider)) return;
+            if (_glyphs.Count != 0)
+                throw new InvalidOperationException(
+                    "A glyph mask provider must be set before any glyph is cached.");
+            _maskProvider = value;
+        }
+    }
     private readonly List<GlyphKey> _batchGlyphUsages = new();
     private readonly HashSet<GlyphKey> _glyphResidencyScratch = new();
     private sealed class FontGpuData
@@ -1054,6 +1080,7 @@ public unsafe partial class GlyphAtlas : IDisposable
         }
 
         GlyphInfo info;
+        bool coverageWrittenOnCpu = false;
         {
             if (TryCreateColorBitmapGlyph(font, glyphIdx, size, preferGlyphAtlas, out info))
             {
@@ -1190,6 +1217,24 @@ public unsafe partial class GlyphAtlas : IDisposable
                                 return info;
                             }
 
+                            var maskProvider = ForceBuiltInRasterizer ? null : _maskProvider;
+                            if (maskProvider != null &&
+                                maskProvider.CanRasterize(font, glyphIdx, size))
+                            {
+                                byte[] providedCoverage = new byte[checked((int)(gW * gH))];
+                                if (maskProvider.TryRasterize(
+                                        new GlyphMaskRequest(font, glyphIdx, size,
+                                            subpixelX * 0.25f, xStart, yStart, gW, gH),
+                                        providedCoverage))
+                                {
+                                    _atlasTexture.WritePixelsSubRect(
+                                        providedCoverage, posX, posY, gW, gH);
+                                    _currentBatchNewGlyphCount++;
+                                    coverageWrittenOnCpu = true;
+                                    goto RasterizationComplete;
+                                }
+                            }
+
                             if (_rasterizationPath is
                                 GpuComputeExecutionPath.IntrinsicSimdCpu or
                                 GpuComputeExecutionPath.ScalarCpu)
@@ -1264,7 +1309,7 @@ public unsafe partial class GlyphAtlas : IDisposable
                     }
                 }
             }
-            CacheGlyph(key, info);
+            CacheGlyph(key, info, coverageWrittenOnCpu: coverageWrittenOnCpu);
         }
 
         RecordBatchGlyphUsage(key, info);
@@ -1281,9 +1326,14 @@ public unsafe partial class GlyphAtlas : IDisposable
         }
     }
 
-    private void CacheGlyph(GlyphKey key, GlyphInfo info, bool isCapacityFallback = false)
+    private void CacheGlyph(
+        GlyphKey key,
+        GlyphInfo info,
+        bool isCapacityFallback = false,
+        bool coverageWrittenOnCpu = false)
     {
         if (_batchEncoder != null && !info.IsColorBitmap && !isCapacityFallback &&
+            !coverageWrittenOnCpu &&
             info.Width != 0 && info.Height != 0 && _rasterizationPath is
                 GpuComputeExecutionPath.NativeCompute or GpuComputeExecutionPath.RasterShader)
         {
