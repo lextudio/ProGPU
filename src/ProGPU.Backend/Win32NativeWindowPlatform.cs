@@ -73,6 +73,7 @@ internal sealed partial class Win32NativeWindowPlatform :
     private bool _isInteractiveMoveResize;
     private bool _isProcessingPromotedTouchMouse;
     private NativeWindowBackdrop _backdrop;
+    private NativeWindowMessageHook? _messageHook;
 
     public Win32NativeWindowPlatform(IWindow window, nint hwnd, nint hinstance)
         : base(window)
@@ -332,6 +333,19 @@ internal sealed partial class Win32NativeWindowPlatform :
             PackScreenPoint(screenPointer)) != 0;
     }
 
+    public override bool TrySetMessageHook(NativeWindowMessageHook? hook)
+    {
+        if (hook != null && !EnsureWindowProcedure(true))
+        {
+            _messageHook = null;
+            return false;
+        }
+        _messageHook = hook;
+        // The subclass stays for the window lifetime (other chrome hooks need it too);
+        // Dispose restores the previous WndProc.
+        return true;
+    }
+
     private nint WindowProcedure(nint hwnd, uint message, nint wParam, nint lParam)
     {
         NativeMouseButtonPacket? previous = _currentMouseButtonPacket;
@@ -345,6 +359,10 @@ internal sealed partial class Win32NativeWindowPlatform :
 
     private nint DispatchWindowMessage(nint hwnd, uint message, nint wParam, nint lParam)
     {
+        if (NativeWindowMessageHookDispatch.TryInvoke(
+                _messageHook, hwnd, message, wParam, lParam, out nint hookedResult))
+            return hookedResult;
+
         if (message == WmEnterSizeMove)
             _isInteractiveMoveResize = true;
         else if (message == WmExitSizeMove)
@@ -522,7 +540,7 @@ internal sealed partial class Win32NativeWindowPlatform :
         return HtClient;
     }
 
-    private void EnsureWindowProcedure(bool enabled)
+    private bool EnsureWindowProcedure(bool enabled)
     {
         if (enabled && _previousWndProc == 0)
         {
@@ -530,12 +548,14 @@ internal sealed partial class Win32NativeWindowPlatform :
                 _hwnd,
                 GwlWndProc,
                 Marshal.GetFunctionPointerForDelegate(_wndProc));
+            return _previousWndProc != 0;
         }
-        else if (!enabled && _previousWndProc != 0)
+        if (!enabled && _previousWndProc != 0)
         {
             SetWindowLongPtr(_hwnd, GwlWndProc, _previousWndProc);
             _previousWndProc = 0;
         }
+        return true;
     }
 
     private NativeWindowFrameInsets GetFrameInsets()
