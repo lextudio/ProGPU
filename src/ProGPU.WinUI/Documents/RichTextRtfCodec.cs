@@ -1,49 +1,24 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.Numerics;
 using System.Text;
-using ProGPU.Text;
-using ProGPU.Vector;
 
-namespace Microsoft.UI.Xaml.Documents;
+namespace ProGPU.RichText;
 
 /// <summary>
-/// Reflection-free RTF 1.x interchange for the editor's retained styled spans.
+/// Reflection-free RTF 1.x interchange for styled runs and paragraph formats.
 /// Unknown destinations are skipped, while Unicode, paragraphs, tabs, font size,
 /// bold, italic, and underline round-trip without entering the layout hot path.
 /// </summary>
-public static class RichTextRtfCodec
+public static class RtfCodec
 {
     private const int MaxCoalescedTextLength = 4096;
 
-    internal readonly record struct ParagraphSpan(
-        int Start,
-        int Length,
-        Microsoft.UI.Text.RichParagraphFormatState Format)
-    {
-        public bool IsTableRow { get; init; }
-        public float[]? TableCellRightEdges { get; init; }
-    }
-
-    internal sealed class DecodedDocument
-    {
-        public required RichTextSpan[] Spans { get; init; }
-        public required ParagraphSpan[] Paragraphs { get; init; }
-        public RichTextStyle? DocumentDefaultStyle { get; init; }
-        public Microsoft.UI.Text.RichParagraphFormatState? DocumentDefaultParagraphFormat { get; init; }
-    }
-
-    public static string Encode(IReadOnlyList<RichTextSpan> spans) => Encode(spans, null);
-
-    internal static string Encode(
-        IReadOnlyList<RichTextSpan> spans,
-        IReadOnlyList<ParagraphSpan>? paragraphs) => Encode(spans, paragraphs, includeFinalEop: false);
-
-    internal static string Encode(
-        IReadOnlyList<RichTextSpan> spans,
-        IReadOnlyList<ParagraphSpan>? paragraphs,
-        bool includeFinalEop)
+    /// <param name="spans">The text to encode, in order.</param>
+    /// <param name="paragraphs">Paragraph ranges in order, or null to write no paragraph formatting.</param>
+    /// <param name="includeFinalEop">Whether to close the last paragraph with a paragraph mark.</param>
+    public static string Encode(
+        IReadOnlyList<RichTextRun> spans,
+        IReadOnlyList<RichTextParagraph>? paragraphs = null,
+        bool includeFinalEop = false)
     {
         ArgumentNullException.ThrowIfNull(spans);
         var fonts = new List<string> { "Segoe UI" };
@@ -53,25 +28,23 @@ public static class RichTextRtfCodec
         };
         var colors = new List<RtfColor>();
         var colorIndices = new Dictionary<RtfColor, int>();
-        foreach (RichTextSpan span in spans)
+        foreach (RichTextRun span in spans)
         {
-            string? family = !string.IsNullOrWhiteSpace(span.Style.FontName)
-                ? span.Style.FontName
-                : span.Style.Font?.FamilyName;
+            string? family = span.Format.FontFamily;
             if (!string.IsNullOrWhiteSpace(family) && !fontIndices.ContainsKey(family))
             {
                 fontIndices.Add(family, fonts.Count);
                 fonts.Add(family);
             }
-            AddColor(span.Style.Foreground, colors, colorIndices);
-            AddColor(span.Style.Background, colors, colorIndices);
+            AddColor(span.Format.Foreground, colors, colorIndices);
+            AddColor(span.Format.Background, colors, colorIndices);
         }
         if (paragraphs is not null)
         {
             for (int index = 0; index < paragraphs.Count; index++)
             {
-                Microsoft.UI.Text.RichParagraphFormatState format = paragraphs[index].Format;
-                AddColor(format.TableBorderBrush, colors, colorIndices);
+                RichParagraphFormat format = paragraphs[index].Format;
+                AddColor(format.TableBorderColor, colors, colorIndices);
                 if (format.TableCellBackgrounds is not { } backgrounds) continue;
                 for (int cell = 0; cell < backgrounds.Length; cell++)
                     AddColor(backgrounds[cell], colors, colorIndices);
@@ -80,7 +53,7 @@ public static class RichTextRtfCodec
 
         var builder = new StringBuilder();
         builder.Append(@"{\rtf1\ansi\deff0\uc1");
-        if (spans.Count > 0 && TryGetLanguageCode(spans[0].Style.LanguageTag, out int defaultLanguageCode))
+        if (spans.Count > 0 && TryGetLanguageCode(spans[0].Format.LanguageTag, out int defaultLanguageCode))
             builder.Append(@"\deflang").Append(defaultLanguageCode);
         if (paragraphs is { Count: > 0 } && paragraphs[0].Format.DefaultTabStop > 0f)
             AppendTwips(@"\deftab", paragraphs[0].Format.DefaultTabStop, builder, includeZero: true);
@@ -110,7 +83,7 @@ public static class RichTextRtfCodec
         int tableCellIndex = 0;
         for (int index = 0; index < spans.Count; index++)
         {
-            RichTextSpan span = spans[index];
+            RichTextRun span = spans[index];
             int segmentStart = 0;
             for (int characterIndex = 0; characterIndex <= span.Text.Length; characterIndex++)
             {
@@ -119,7 +92,7 @@ public static class RichTextRtfCodec
                 ReadOnlySpan<char> segment = span.Text.AsSpan(segmentStart, characterIndex - segmentStart);
                 if (segment.Length > 0 || paragraphBreak)
                 {
-                    ParagraphSpan? paragraph = FindParagraph(paragraphs, absolutePosition);
+                    RichTextParagraph? paragraph = FindParagraph(paragraphs, absolutePosition);
                     bool paragraphStart = paragraph is { } descriptor &&
                         absolutePosition == descriptor.Start;
                     bool paragraphEnd = paragraph is { } endingDescriptor &&
@@ -134,7 +107,7 @@ public static class RichTextRtfCodec
                     AppendStyledSegment(
                         segment,
                         paragraphBreak,
-                        span.Style,
+                        span.Format,
                         paragraph,
                         paragraphStart,
                         paragraphEnd,
@@ -155,8 +128,8 @@ public static class RichTextRtfCodec
     private static void AppendStyledSegment(
         ReadOnlySpan<char> text,
         bool paragraphBreak,
-        RichTextStyle style,
-        ParagraphSpan? paragraph,
+        RichTextFormat style,
+        RichTextParagraph? paragraph,
         bool isParagraphStart,
         bool isParagraphEnd,
         IReadOnlyDictionary<string, int> fontIndices,
@@ -185,15 +158,13 @@ public static class RichTextRtfCodec
             if (hyperlink) builder.Append("}}");
             return;
         }
-        string? family = !string.IsNullOrWhiteSpace(style.FontName)
-            ? style.FontName
-            : style.Font?.FamilyName;
+        string? family = style.FontFamily;
         if (!string.IsNullOrWhiteSpace(family) && fontIndices.TryGetValue(family, out int fontIndex))
             builder.Append(@"\f").Append(fontIndex).Append(' ');
         if (TryGetLanguageCode(style.LanguageTag, out int languageCode))
             builder.Append(@"\lang").Append(languageCode).Append(' ');
-        if (style.FlowDirection == FlowDirection.RightToLeft) builder.Append(@"\rtlch ");
-        else if (style.FlowDirection == FlowDirection.LeftToRight) builder.Append(@"\ltrch ");
+        if (style.Direction == RichTextDirection.RightToLeft) builder.Append(@"\rtlch ");
+        else if (style.Direction == RichTextDirection.LeftToRight) builder.Append(@"\ltrch ");
         if (TryGetColor(style.Foreground, out RtfColor foreground) && colorIndices.TryGetValue(foreground, out int foregroundIndex))
             builder.Append(@"\cf").Append(foregroundIndex + 1).Append(' ');
         if (TryGetColor(style.Background, out RtfColor background) && colorIndices.TryGetValue(background, out int backgroundIndex))
@@ -235,45 +206,44 @@ public static class RichTextRtfCodec
         if (hyperlink) builder.Append("}}");
     }
 
-    public static RichTextSpan[] Decode(string? rtf, RichTextStyle defaultStyle) =>
-        DecodeDocument(rtf, defaultStyle).Spans;
-
-    internal static DecodedDocument DecodeDocument(string? rtf, RichTextStyle defaultStyle)
+    /// <summary>Reads RTF. Input that is not RTF becomes plain text in the default format.</summary>
+    public static RichTextContent Decode(string? rtf, RichTextFormat defaultStyle)
     {
         if (string.IsNullOrEmpty(rtf))
         {
-            return new DecodedDocument
+            return new RichTextContent
             {
-                Spans = Array.Empty<RichTextSpan>(),
-                Paragraphs = [new ParagraphSpan(0, 0, new Microsoft.UI.Text.RichParagraphFormatState())]
+                Runs = Array.Empty<RichTextRun>(),
+                Paragraphs = [new RichTextParagraph(0, 0, new RichParagraphFormat())]
             };
         }
         if (!rtf.AsSpan().TrimStart().StartsWith(@"{\rtf", StringComparison.OrdinalIgnoreCase))
         {
-            return new DecodedDocument
+            return new RichTextContent
             {
-                Spans = [new RichTextSpan(rtf, defaultStyle)],
-                Paragraphs = [new ParagraphSpan(0, rtf.Length, new Microsoft.UI.Text.RichParagraphFormatState())]
+                Runs = [new RichTextRun(rtf, defaultStyle)],
+                Paragraphs = [new RichTextParagraph(0, rtf.Length, new RichParagraphFormat())]
             };
         }
 
-        var spans = new List<RichTextSpan>();
-        var paragraphs = new List<ParagraphSpan>();
+        var spans = new List<RichTextRun>();
+        var paragraphs = new List<RichTextParagraph>();
         var text = new StringBuilder();
         var stack = new Stack<ParserState>();
-        IReadOnlyDictionary<int, string> fonts = ExtractFontTable(rtf);
+        RtfCodePage documentCodePage = GetDocumentCodePage(rtf);
+        RtfFontTable fontTable = ExtractFontTable(rtf, documentCodePage);
+        IReadOnlyDictionary<int, string> fonts = fontTable.Names;
         IReadOnlyList<RtfColor?> colors = ExtractColorTable(rtf);
-        IReadOnlyDictionary<int, Microsoft.UI.Text.MarkerType[]> lists = ExtractListDefinitions(rtf);
+        IReadOnlyDictionary<int, RichTextMarker[]> lists = ExtractListDefinitions(rtf);
         int defaultFontIndex = TryFindControlNumber(rtf, "deff", out int parsedDefaultFontIndex)
             ? parsedDefaultFontIndex
             : 0;
-        RichTextStyle documentDefaultStyle = defaultStyle;
+        RichTextFormat documentDefaultStyle = defaultStyle;
         if (fonts.TryGetValue(defaultFontIndex, out string? defaultFontName))
         {
             documentDefaultStyle = documentDefaultStyle with
             {
-                FontName = defaultFontName,
-                Font = FontApi.Manager.MatchFamily(defaultFontName) ?? documentDefaultStyle.Font
+                FontFamily = defaultFontName
             };
         }
         if (TryFindControlNumber(rtf, "deflang", out int defaultLanguage) &&
@@ -281,7 +251,7 @@ public static class RichTextRtfCodec
         {
             documentDefaultStyle = documentDefaultStyle with { LanguageTag = defaultLanguageTag };
         }
-        var documentDefaultParagraphFormat = new Microsoft.UI.Text.RichParagraphFormatState();
+        var documentDefaultParagraphFormat = new RichParagraphFormat();
         if (TryFindControlNumber(rtf, "deftab", out int defaultTabTwips) && defaultTabTwips > 0)
             documentDefaultParagraphFormat.DefaultTabStop = defaultTabTwips / 20f;
         ParserState state = new(documentDefaultStyle, fonts, colors, lists)
@@ -290,17 +260,18 @@ public static class RichTextRtfCodec
             ParagraphFormat = documentDefaultParagraphFormat.Clone()
         };
         int fallbackCharacters = 0;
+        byte leadByte = 0;
         string? pendingHyperlink = null;
         int outputLength = 0;
         int paragraphStart = 0;
-        Microsoft.UI.Text.RichParagraphFormatState lastTextParagraphFormat = state.ParagraphFormat.Clone();
+        RichParagraphFormat lastTextParagraphFormat = state.ParagraphFormat.Clone();
         bool lastTextIsTableRow = false;
         float[]? lastTextTableCellRightEdges = null;
 
         void Flush()
         {
             if (text.Length == 0) return;
-            spans.Add(new RichTextSpan(text.ToString(), state.ToStyle(documentDefaultStyle)));
+            spans.Add(new RichTextRun(text.ToString(), state.ToStyle(documentDefaultStyle)));
             outputLength += text.Length;
             lastTextParagraphFormat = state.ParagraphFormat.Clone();
             lastTextIsTableRow = state.IsTableRow;
@@ -313,7 +284,7 @@ public static class RichTextRtfCodec
         void FinishParagraph(bool appendBreak)
         {
             Flush();
-            paragraphs.Add(new ParagraphSpan(
+            paragraphs.Add(new RichTextParagraph(
                 paragraphStart,
                 outputLength - paragraphStart,
                 lastTextParagraphFormat.Clone())
@@ -338,7 +309,7 @@ public static class RichTextRtfCodec
                 stack.Push(state);
                 state.ParagraphFormat = state.ParagraphFormat.Clone();
                 state.TableCellRightEdges = new List<float>(state.TableCellRightEdges);
-                state.TableCellBackgrounds = new List<Brush?>(state.TableCellBackgrounds);
+                state.TableCellBackgrounds = new List<uint?>(state.TableCellBackgrounds);
                 state.TableCellMergeFlags = new List<byte>(state.TableCellMergeFlags);
                 state.TableCellVerticalMergeFlags = new List<byte>(state.TableCellVerticalMergeFlags);
                 continue;
@@ -370,6 +341,14 @@ public static class RichTextRtfCodec
                     fallbackCharacters--;
                     continue;
                 }
+                // The second byte of a pair is written as a plain character when it is ASCII.
+                if (leadByte != 0)
+                {
+                    if (character < 0x80) fontTable.GetCodePage(state.FontIndex).Append(leadByte, (byte)character, text);
+                    else text.Append(character);
+                    leadByte = 0;
+                    continue;
+                }
                 text.Append(character);
                 continue;
             }
@@ -381,7 +360,9 @@ public static class RichTextRtfCodec
                 if (!state.SkipDestination)
                 {
                     if (fallbackCharacters > 0) fallbackCharacters--;
+                    else if (leadByte != 0) fontTable.GetCodePage(state.FontIndex).Append(leadByte, (byte)character, text);
                     else text.Append(character);
+                    leadByte = 0;
                 }
                 continue;
             }
@@ -394,11 +375,22 @@ public static class RichTextRtfCodec
                     if (!state.SkipDestination)
                     {
                         if (fallbackCharacters > 0) fallbackCharacters--;
-                        else text.Append(DecodeWindows1252(value));
+                        else
+                        {
+                            RtfCodePage page = fontTable.GetCodePage(state.FontIndex);
+                            if (leadByte != 0)
+                            {
+                                page.Append(leadByte, value, text);
+                                leadByte = 0;
+                            }
+                            else if (page.IsLeadByte(value)) leadByte = value;
+                            else page.Append(value, text);
+                        }
                     }
                 }
                 continue;
             }
+            leadByte = 0;
             if (!char.IsLetter(character))
             {
                 if (!state.SkipDestination && fallbackCharacters == 0)
@@ -435,10 +427,10 @@ public static class RichTextRtfCodec
             if (word.SequenceEqual("pict"))
             {
                 Flush();
-                if (TryDecodePicture(rtf, index + 1, out RichTextEmbeddedObject? embedded))
+                if (TryDecodePicture(rtf, index + 1, out RichTextObject? embedded))
                 {
-                    RichTextStyle pictureStyle = state.ToStyle(documentDefaultStyle) with { EmbeddedObject = embedded };
-                    spans.Add(new RichTextSpan("\uFFFC", pictureStyle));
+                    RichTextFormat pictureStyle = state.ToStyle(documentDefaultStyle) with { EmbeddedObject = embedded };
+                    spans.Add(new RichTextRun("\uFFFC", pictureStyle));
                     outputLength++;
                     lastTextParagraphFormat = state.ParagraphFormat.Clone();
                 }
@@ -479,58 +471,58 @@ public static class RichTextRtfCodec
             {
                 Flush();
                 float defaultTabStop = state.ParagraphFormat.DefaultTabStop;
-                state.ParagraphFormat = new Microsoft.UI.Text.RichParagraphFormatState
+                state.ParagraphFormat = new RichParagraphFormat
                 {
                     DefaultTabStop = defaultTabStop
                 };
                 state.ListOverrideIndex = 0;
             }
-            else if (word.SequenceEqual("ql")) { Flush(); state.ParagraphFormat.Alignment = Microsoft.UI.Text.ParagraphAlignment.Left; }
-            else if (word.SequenceEqual("qr")) { Flush(); state.ParagraphFormat.Alignment = Microsoft.UI.Text.ParagraphAlignment.Right; }
-            else if (word.SequenceEqual("qc")) { Flush(); state.ParagraphFormat.Alignment = Microsoft.UI.Text.ParagraphAlignment.Center; }
-            else if (word.SequenceEqual("qj")) { Flush(); state.ParagraphFormat.Alignment = Microsoft.UI.Text.ParagraphAlignment.Justify; }
-            else if (word.SequenceEqual("rtlpar")) { Flush(); state.ParagraphFormat.RightToLeft = Microsoft.UI.Text.FormatEffect.On; }
-            else if (word.SequenceEqual("ltrpar")) { Flush(); state.ParagraphFormat.RightToLeft = Microsoft.UI.Text.FormatEffect.Off; }
+            else if (word.SequenceEqual("ql")) { Flush(); state.ParagraphFormat.Alignment = RichTextAlignment.Left; }
+            else if (word.SequenceEqual("qr")) { Flush(); state.ParagraphFormat.Alignment = RichTextAlignment.Right; }
+            else if (word.SequenceEqual("qc")) { Flush(); state.ParagraphFormat.Alignment = RichTextAlignment.Center; }
+            else if (word.SequenceEqual("qj")) { Flush(); state.ParagraphFormat.Alignment = RichTextAlignment.Justify; }
+            else if (word.SequenceEqual("rtlpar")) { Flush(); state.ParagraphFormat.RightToLeft = RichTextToggle.On; }
+            else if (word.SequenceEqual("ltrpar")) { Flush(); state.ParagraphFormat.RightToLeft = RichTextToggle.Off; }
             else if (word.SequenceEqual("fi") && hasNumber) { Flush(); state.ParagraphFormat.FirstLineIndent = number / 20f; }
             else if (word.SequenceEqual("li") && hasNumber) { Flush(); state.ParagraphFormat.LeftIndent = number / 20f; }
             else if (word.SequenceEqual("ri") && hasNumber) { Flush(); state.ParagraphFormat.RightIndent = number / 20f; }
             else if (word.SequenceEqual("sb") && hasNumber) { Flush(); state.ParagraphFormat.SpaceBefore = number / 20f; }
             else if (word.SequenceEqual("sa") && hasNumber) { Flush(); state.ParagraphFormat.SpaceAfter = number / 20f; }
-            else if (word.SequenceEqual("keep")) { Flush(); state.ParagraphFormat.KeepTogether = hasNumber && number == 0 ? Microsoft.UI.Text.FormatEffect.Off : Microsoft.UI.Text.FormatEffect.On; }
-            else if (word.SequenceEqual("keepn")) { Flush(); state.ParagraphFormat.KeepWithNext = hasNumber && number == 0 ? Microsoft.UI.Text.FormatEffect.Off : Microsoft.UI.Text.FormatEffect.On; }
-            else if (word.SequenceEqual("pagebb")) { Flush(); state.ParagraphFormat.PageBreakBefore = hasNumber && number == 0 ? Microsoft.UI.Text.FormatEffect.Off : Microsoft.UI.Text.FormatEffect.On; }
-            else if (word.SequenceEqual("widctlpar")) { Flush(); state.ParagraphFormat.WidowControl = Microsoft.UI.Text.FormatEffect.On; }
-            else if (word.SequenceEqual("nowidctlpar")) { Flush(); state.ParagraphFormat.WidowControl = Microsoft.UI.Text.FormatEffect.Off; }
+            else if (word.SequenceEqual("keep")) { Flush(); state.ParagraphFormat.KeepTogether = hasNumber && number == 0 ? RichTextToggle.Off : RichTextToggle.On; }
+            else if (word.SequenceEqual("keepn")) { Flush(); state.ParagraphFormat.KeepWithNext = hasNumber && number == 0 ? RichTextToggle.Off : RichTextToggle.On; }
+            else if (word.SequenceEqual("pagebb")) { Flush(); state.ParagraphFormat.PageBreakBefore = hasNumber && number == 0 ? RichTextToggle.Off : RichTextToggle.On; }
+            else if (word.SequenceEqual("widctlpar")) { Flush(); state.ParagraphFormat.WidowControl = RichTextToggle.On; }
+            else if (word.SequenceEqual("nowidctlpar")) { Flush(); state.ParagraphFormat.WidowControl = RichTextToggle.Off; }
             else if (word.SequenceEqual("deftab") && hasNumber) { state.ParagraphFormat.DefaultTabStop = Math.Max(1f, number / 20f); }
             else if (word.SequenceEqual("sl") && hasNumber) { Flush(); state.LineSpacingTwips = number; ApplyParsedLineSpacing(ref state); }
             else if (word.SequenceEqual("slmult") && hasNumber) { Flush(); state.LineSpacingMultiple = number != 0; ApplyParsedLineSpacing(ref state); }
-            else if (word.SequenceEqual("tql")) { state.PendingTabAlignment = Microsoft.UI.Text.TabAlignment.Left; }
-            else if (word.SequenceEqual("tqc")) { state.PendingTabAlignment = Microsoft.UI.Text.TabAlignment.Center; }
-            else if (word.SequenceEqual("tqr")) { state.PendingTabAlignment = Microsoft.UI.Text.TabAlignment.Right; }
-            else if (word.SequenceEqual("tqdec")) { state.PendingTabAlignment = Microsoft.UI.Text.TabAlignment.Decimal; }
-            else if (word.SequenceEqual("tb")) { state.PendingTabAlignment = Microsoft.UI.Text.TabAlignment.Bar; }
-            else if (word.SequenceEqual("tldot")) { state.PendingTabLeader = Microsoft.UI.Text.TabLeader.Dots; }
-            else if (word.SequenceEqual("tlhyph")) { state.PendingTabLeader = Microsoft.UI.Text.TabLeader.Dashes; }
-            else if (word.SequenceEqual("tlul")) { state.PendingTabLeader = Microsoft.UI.Text.TabLeader.Lines; }
-            else if (word.SequenceEqual("tlth")) { state.PendingTabLeader = Microsoft.UI.Text.TabLeader.ThickLines; }
-            else if (word.SequenceEqual("tleq")) { state.PendingTabLeader = Microsoft.UI.Text.TabLeader.Equals; }
+            else if (word.SequenceEqual("tql")) { state.PendingTabAlignment = RichTextTabAlignment.Left; }
+            else if (word.SequenceEqual("tqc")) { state.PendingTabAlignment = RichTextTabAlignment.Center; }
+            else if (word.SequenceEqual("tqr")) { state.PendingTabAlignment = RichTextTabAlignment.Right; }
+            else if (word.SequenceEqual("tqdec")) { state.PendingTabAlignment = RichTextTabAlignment.Decimal; }
+            else if (word.SequenceEqual("tb")) { state.PendingTabAlignment = RichTextTabAlignment.Bar; }
+            else if (word.SequenceEqual("tldot")) { state.PendingTabLeader = RichTextTabLeader.Dots; }
+            else if (word.SequenceEqual("tlhyph")) { state.PendingTabLeader = RichTextTabLeader.Dashes; }
+            else if (word.SequenceEqual("tlul")) { state.PendingTabLeader = RichTextTabLeader.Lines; }
+            else if (word.SequenceEqual("tlth")) { state.PendingTabLeader = RichTextTabLeader.ThickLines; }
+            else if (word.SequenceEqual("tleq")) { state.PendingTabLeader = RichTextTabLeader.Equals; }
             else if (word.SequenceEqual("tx") && hasNumber)
             {
                 Flush();
-                state.ParagraphFormat.Tabs.Add(new Microsoft.UI.Text.RichTextTab(
+                state.ParagraphFormat.Tabs.Add(new RichTextTabStop(
                     number / 20f,
                     state.PendingTabAlignment,
                     state.PendingTabLeader));
-                state.PendingTabAlignment = Microsoft.UI.Text.TabAlignment.Left;
-                state.PendingTabLeader = Microsoft.UI.Text.TabLeader.Spaces;
+                state.PendingTabAlignment = RichTextTabAlignment.Left;
+                state.PendingTabLeader = RichTextTabLeader.Spaces;
             }
             else if (word.SequenceEqual("pn")) { state.IsListDefinition = true; }
-            else if (word.SequenceEqual("pnlvlblt")) { state.ParagraphFormat.ListType = Microsoft.UI.Text.MarkerType.Bullet; }
-            else if (word.SequenceEqual("pnlvlbody") || word.SequenceEqual("pndec")) { state.ParagraphFormat.ListType = Microsoft.UI.Text.MarkerType.Arabic; }
-            else if (word.SequenceEqual("pnlcltr")) { state.ParagraphFormat.ListType = Microsoft.UI.Text.MarkerType.LowercaseEnglishLetter; }
-            else if (word.SequenceEqual("pnucltr")) { state.ParagraphFormat.ListType = Microsoft.UI.Text.MarkerType.UppercaseEnglishLetter; }
-            else if (word.SequenceEqual("pnlcrm")) { state.ParagraphFormat.ListType = Microsoft.UI.Text.MarkerType.LowercaseRoman; }
-            else if (word.SequenceEqual("pnucrm")) { state.ParagraphFormat.ListType = Microsoft.UI.Text.MarkerType.UppercaseRoman; }
+            else if (word.SequenceEqual("pnlvlblt")) { state.ParagraphFormat.ListType = RichTextMarker.Bullet; }
+            else if (word.SequenceEqual("pnlvlbody") || word.SequenceEqual("pndec")) { state.ParagraphFormat.ListType = RichTextMarker.Arabic; }
+            else if (word.SequenceEqual("pnlcltr")) { state.ParagraphFormat.ListType = RichTextMarker.LowercaseEnglishLetter; }
+            else if (word.SequenceEqual("pnucltr")) { state.ParagraphFormat.ListType = RichTextMarker.UppercaseEnglishLetter; }
+            else if (word.SequenceEqual("pnlcrm")) { state.ParagraphFormat.ListType = RichTextMarker.LowercaseRoman; }
+            else if (word.SequenceEqual("pnucrm")) { state.ParagraphFormat.ListType = RichTextMarker.UppercaseRoman; }
             else if (word.SequenceEqual("pnstart") && hasNumber) { state.ParagraphFormat.ListStart = number; }
             else if (word.SequenceEqual("ls") && hasNumber)
             {
@@ -567,17 +559,17 @@ public static class RichTextRtfCodec
                 state.ParagraphFormat.TableCellVerticalMergeFlags = null;
                 state.ParagraphFormat.TableCellPadding = 0f;
                 state.ParagraphFormat.TableBorderThickness = 0f;
-                state.ParagraphFormat.TableBorderBrush = null;
-                state.ParagraphFormat.RightToLeft = Microsoft.UI.Text.FormatEffect.Undefined;
+                state.ParagraphFormat.TableBorderColor = null;
+                state.ParagraphFormat.RightToLeft = RichTextToggle.Undefined;
             }
             else if (word.SequenceEqual("intbl")) { state.IsTableRow = true; }
             else if (word.SequenceEqual("rtlrow"))
             {
-                state.ParagraphFormat.RightToLeft = Microsoft.UI.Text.FormatEffect.On;
+                state.ParagraphFormat.RightToLeft = RichTextToggle.On;
             }
             else if (word.SequenceEqual("ltrrow"))
             {
-                state.ParagraphFormat.RightToLeft = Microsoft.UI.Text.FormatEffect.Off;
+                state.ParagraphFormat.RightToLeft = RichTextToggle.Off;
             }
             else if (hasNumber &&
                 (word.SequenceEqual("clpadl") || word.SequenceEqual("clpadr") ||
@@ -598,7 +590,7 @@ public static class RichTextRtfCodec
             }
             else if (word.SequenceEqual("brdrcf") && hasNumber && state.ParsingTableCellBorder)
             {
-                state.ParagraphFormat.TableBorderBrush = state.ResolveTableColor(number);
+                state.ParagraphFormat.TableBorderColor = state.ResolveTableColor(number);
             }
             else if (word.SequenceEqual("clcbpat") && hasNumber)
             {
@@ -678,27 +670,27 @@ public static class RichTextRtfCodec
                 Flush();
                 state.Underline = !hasNumber || number != 0;
                 state.UnderlineType = state.Underline
-                    ? Microsoft.UI.Text.UnderlineType.Single
-                    : Microsoft.UI.Text.UnderlineType.None;
+                    ? RichTextUnderline.Single
+                    : RichTextUnderline.None;
             }
             else if (word.SequenceEqual("ulnone"))
             {
                 Flush();
                 state.Underline = false;
-                state.UnderlineType = Microsoft.UI.Text.UnderlineType.None;
+                state.UnderlineType = RichTextUnderline.None;
             }
-            else if (word.SequenceEqual("uldb")) { Flush(); state.Underline = true; state.UnderlineType = Microsoft.UI.Text.UnderlineType.Double; }
-            else if (word.SequenceEqual("uld")) { Flush(); state.Underline = true; state.UnderlineType = Microsoft.UI.Text.UnderlineType.Dotted; }
-            else if (word.SequenceEqual("uldash")) { Flush(); state.Underline = true; state.UnderlineType = Microsoft.UI.Text.UnderlineType.Dash; }
-            else if (word.SequenceEqual("ulwave")) { Flush(); state.Underline = true; state.UnderlineType = Microsoft.UI.Text.UnderlineType.Wave; }
+            else if (word.SequenceEqual("uldb")) { Flush(); state.Underline = true; state.UnderlineType = RichTextUnderline.Double; }
+            else if (word.SequenceEqual("uld")) { Flush(); state.Underline = true; state.UnderlineType = RichTextUnderline.Dotted; }
+            else if (word.SequenceEqual("uldash")) { Flush(); state.Underline = true; state.UnderlineType = RichTextUnderline.Dash; }
+            else if (word.SequenceEqual("ulwave")) { Flush(); state.Underline = true; state.UnderlineType = RichTextUnderline.Wave; }
             else if (word.SequenceEqual("strike")) { Flush(); state.Strikethrough = !hasNumber || number != 0; }
             else if (word.SequenceEqual("v")) { Flush(); state.Hidden = !hasNumber || number != 0; }
             else if (word.SequenceEqual("protect")) { Flush(); state.Protected = !hasNumber || number != 0; }
             else if (word.SequenceEqual("caps")) { Flush(); state.AllCaps = !hasNumber || number != 0; }
             else if (word.SequenceEqual("scaps")) { Flush(); state.SmallCaps = !hasNumber || number != 0; }
             else if (word.SequenceEqual("outl")) { Flush(); state.Outline = !hasNumber || number != 0; }
-            else if (word.SequenceEqual("rtlch")) { Flush(); state.FlowDirection = FlowDirection.RightToLeft; }
-            else if (word.SequenceEqual("ltrch")) { Flush(); state.FlowDirection = FlowDirection.LeftToRight; }
+            else if (word.SequenceEqual("rtlch")) { Flush(); state.Direction = RichTextDirection.RightToLeft; }
+            else if (word.SequenceEqual("ltrch")) { Flush(); state.Direction = RichTextDirection.LeftToRight; }
             else if (word.SequenceEqual("sub")) { Flush(); state.Subscript = true; state.Superscript = false; }
             else if (word.SequenceEqual("super")) { Flush(); state.Superscript = true; state.Subscript = false; }
             else if (word.SequenceEqual("nosupersub")) { Flush(); state.Superscript = false; state.Subscript = false; }
@@ -708,7 +700,7 @@ public static class RichTextRtfCodec
             else if (word.SequenceEqual("plain"))
             {
                 Flush();
-                Microsoft.UI.Text.RichParagraphFormatState paragraphFormat = state.ParagraphFormat;
+                RichParagraphFormat paragraphFormat = state.ParagraphFormat;
                 state = new ParserState(documentDefaultStyle, fonts, colors, lists)
                 {
                     SkipDestination = state.SkipDestination,
@@ -770,7 +762,7 @@ public static class RichTextRtfCodec
         if (paragraphs.Count == 0 || paragraphStart < outputLength ||
             (outputLength > 0 && spans.Count > 0 && !spans[^1].Text.EndsWith('\n')))
         {
-            paragraphs.Add(new ParagraphSpan(
+            paragraphs.Add(new RichTextParagraph(
                 paragraphStart,
                 outputLength - paragraphStart,
                 lastTextParagraphFormat.Clone())
@@ -781,7 +773,7 @@ public static class RichTextRtfCodec
         }
         else if (paragraphStart == outputLength && outputLength > 0 && spans[^1].Text.EndsWith('\n'))
         {
-            paragraphs.Add(new ParagraphSpan(
+            paragraphs.Add(new RichTextParagraph(
                 paragraphStart,
                 0,
                 lastTextParagraphFormat.Clone())
@@ -790,12 +782,12 @@ public static class RichTextRtfCodec
                 TableCellRightEdges = lastTextTableCellRightEdges
             });
         }
-        return new DecodedDocument
+        return new RichTextContent
         {
-            Spans = Coalesce(spans),
+            Runs = Coalesce(spans),
             Paragraphs = paragraphs.ToArray(),
-            DocumentDefaultStyle = documentDefaultStyle,
-            DocumentDefaultParagraphFormat = documentDefaultParagraphFormat
+            DefaultFormat = documentDefaultStyle,
+            DefaultParagraphFormat = documentDefaultParagraphFormat
         };
     }
 
@@ -832,8 +824,8 @@ public static class RichTextRtfCodec
         }
     }
 
-    private static ParagraphSpan? FindParagraph(
-        IReadOnlyList<ParagraphSpan>? paragraphs,
+    private static RichTextParagraph? FindParagraph(
+        IReadOnlyList<RichTextParagraph>? paragraphs,
         int position)
     {
         if (paragraphs is null || paragraphs.Count == 0) return null;
@@ -849,14 +841,14 @@ public static class RichTextRtfCodec
     }
 
     private static void AppendTableRowStart(
-        ParagraphSpan paragraph,
+        RichTextParagraph paragraph,
         IReadOnlyDictionary<RtfColor, int> colorIndices,
         StringBuilder builder)
     {
         builder.Append(@"\trowd\intbl");
-        Microsoft.UI.Text.RichParagraphFormatState format = paragraph.Format;
-        if (format.RightToLeft == Microsoft.UI.Text.FormatEffect.On) builder.Append(@"\rtlrow");
-        else if (format.RightToLeft == Microsoft.UI.Text.FormatEffect.Off) builder.Append(@"\ltrrow");
+        RichParagraphFormat format = paragraph.Format;
+        if (format.RightToLeft == RichTextToggle.On) builder.Append(@"\rtlrow");
+        else if (format.RightToLeft == RichTextToggle.Off) builder.Append(@"\ltrrow");
         float[]? rightEdges = paragraph.TableCellRightEdges;
         if (rightEdges is null || rightEdges.Length == 0)
         {
@@ -881,7 +873,7 @@ public static class RichTextRtfCodec
     }
 
     private static void AppendTableCellDefinition(
-        Microsoft.UI.Text.RichParagraphFormatState format,
+        RichParagraphFormat format,
         int cell,
         IReadOnlyDictionary<RtfColor, int> colorIndices,
         StringBuilder builder)
@@ -895,7 +887,7 @@ public static class RichTextRtfCodec
                 .Append(@"\clpadb").Append(paddingTwips).Append(@"\clpadfb3");
         }
         if (format.TableBorderThickness > 0f &&
-            TryGetColor(format.TableBorderBrush, out RtfColor border) &&
+            TryGetColor(format.TableBorderColor, out RtfColor border) &&
             colorIndices.TryGetValue(border, out int borderIndex))
         {
             int widthTwips = Math.Max(1, (int)MathF.Round(format.TableBorderThickness * 20f));
@@ -922,7 +914,7 @@ public static class RichTextRtfCodec
             .Append(@"\brdrcf").Append(colorIndex);
 
     private static void AppendStructuralBreak(
-        ParagraphSpan? paragraph,
+        RichTextParagraph? paragraph,
         bool paragraphBreak,
         bool isParagraphEnd,
         ref int tableCellIndex,
@@ -942,7 +934,7 @@ public static class RichTextRtfCodec
 
     private static void AppendEscapedTableText(
         ReadOnlySpan<char> text,
-        Microsoft.UI.Text.RichParagraphFormatState format,
+        RichParagraphFormat format,
         ref int tableCellIndex,
         StringBuilder builder)
     {
@@ -959,19 +951,19 @@ public static class RichTextRtfCodec
     }
 
     private static int GetTableCellColumnSpan(
-        Microsoft.UI.Text.RichParagraphFormatState format,
+        RichParagraphFormat format,
         int cell) => format.TableCellColumnSpans is { } spans && cell < spans.Length
             ? Math.Max(1, spans[cell])
             : 1;
 
     private static byte GetTableCellVerticalMergeFlag(
-        Microsoft.UI.Text.RichParagraphFormatState format,
+        RichParagraphFormat format,
         int cell) => format.TableCellVerticalMergeFlags is { } flags && cell < flags.Length
             ? flags[cell]
             : (byte)0;
 
     private static void GetTableCellForLogicalColumn(
-        Microsoft.UI.Text.RichParagraphFormatState format,
+        RichParagraphFormat format,
         int logicalColumn,
         out int cell,
         out int offset)
@@ -998,68 +990,68 @@ public static class RichTextRtfCodec
     }
 
     private static void AppendParagraphFormat(
-        Microsoft.UI.Text.RichParagraphFormatState format,
+        RichParagraphFormat format,
         StringBuilder builder)
     {
         builder.Append(@"\pard");
         builder.Append(format.Alignment switch
         {
-            Microsoft.UI.Text.ParagraphAlignment.Center => @"\qc",
-            Microsoft.UI.Text.ParagraphAlignment.Right => @"\qr",
-            Microsoft.UI.Text.ParagraphAlignment.Justify => @"\qj",
+            RichTextAlignment.Center => @"\qc",
+            RichTextAlignment.Right => @"\qr",
+            RichTextAlignment.Justify => @"\qj",
             _ => @"\ql"
         });
-        if (format.RightToLeft == Microsoft.UI.Text.FormatEffect.On) builder.Append(@"\rtlpar");
-        else if (format.RightToLeft == Microsoft.UI.Text.FormatEffect.Off) builder.Append(@"\ltrpar");
+        if (format.RightToLeft == RichTextToggle.On) builder.Append(@"\rtlpar");
+        else if (format.RightToLeft == RichTextToggle.Off) builder.Append(@"\ltrpar");
         AppendTwips(@"\fi", format.FirstLineIndent, builder);
         AppendTwips(@"\li", format.LeftIndent, builder);
         AppendTwips(@"\ri", format.RightIndent, builder);
         AppendTwips(@"\sb", format.SpaceBefore, builder);
         AppendTwips(@"\sa", format.SpaceAfter, builder);
-        if (format.KeepTogether == Microsoft.UI.Text.FormatEffect.On) builder.Append(@"\keep");
-        if (format.KeepWithNext == Microsoft.UI.Text.FormatEffect.On) builder.Append(@"\keepn");
-        if (format.PageBreakBefore == Microsoft.UI.Text.FormatEffect.On) builder.Append(@"\pagebb");
-        if (format.WidowControl == Microsoft.UI.Text.FormatEffect.Off) builder.Append(@"\nowidctlpar");
-        else if (format.WidowControl == Microsoft.UI.Text.FormatEffect.On) builder.Append(@"\widctlpar");
+        if (format.KeepTogether == RichTextToggle.On) builder.Append(@"\keep");
+        if (format.KeepWithNext == RichTextToggle.On) builder.Append(@"\keepn");
+        if (format.PageBreakBefore == RichTextToggle.On) builder.Append(@"\pagebb");
+        if (format.WidowControl == RichTextToggle.Off) builder.Append(@"\nowidctlpar");
+        else if (format.WidowControl == RichTextToggle.On) builder.Append(@"\widctlpar");
         AppendLineSpacing(format, builder);
-        foreach (Microsoft.UI.Text.RichTextTab tab in format.Tabs)
+        foreach (RichTextTabStop tab in format.Tabs)
         {
             builder.Append(tab.Alignment switch
             {
-                Microsoft.UI.Text.TabAlignment.Center => @"\tqc",
-                Microsoft.UI.Text.TabAlignment.Right => @"\tqr",
-                Microsoft.UI.Text.TabAlignment.Decimal => @"\tqdec",
-                Microsoft.UI.Text.TabAlignment.Bar => @"\tb",
+                RichTextTabAlignment.Center => @"\tqc",
+                RichTextTabAlignment.Right => @"\tqr",
+                RichTextTabAlignment.Decimal => @"\tqdec",
+                RichTextTabAlignment.Bar => @"\tb",
                 _ => @"\tql"
             });
             builder.Append(tab.Leader switch
             {
-                Microsoft.UI.Text.TabLeader.Dots => @"\tldot",
-                Microsoft.UI.Text.TabLeader.Dashes => @"\tlhyph",
-                Microsoft.UI.Text.TabLeader.Lines => @"\tlul",
-                Microsoft.UI.Text.TabLeader.ThickLines => @"\tlth",
-                Microsoft.UI.Text.TabLeader.Equals => @"\tleq",
+                RichTextTabLeader.Dots => @"\tldot",
+                RichTextTabLeader.Dashes => @"\tlhyph",
+                RichTextTabLeader.Lines => @"\tlul",
+                RichTextTabLeader.ThickLines => @"\tlth",
+                RichTextTabLeader.Equals => @"\tleq",
                 _ => string.Empty
             });
             AppendTwips(@"\tx", tab.Position, builder, includeZero: true);
         }
-        if (format.ListType != Microsoft.UI.Text.MarkerType.None &&
-            format.ListType != Microsoft.UI.Text.MarkerType.Undefined)
+        if (format.ListType != RichTextMarker.None &&
+            format.ListType != RichTextMarker.Undefined)
         {
             builder.Append(@"{\pn");
             builder.Append(format.ListType switch
             {
-                Microsoft.UI.Text.MarkerType.Bullet or
-                Microsoft.UI.Text.MarkerType.BlackCircleWingding or
-                Microsoft.UI.Text.MarkerType.WhiteCircleWingding => @"\pnlvlblt",
+                RichTextMarker.Bullet or
+                RichTextMarker.BlackCircleWingding or
+                RichTextMarker.WhiteCircleWingding => @"\pnlvlblt",
                 _ => @"\pnlvlbody"
             });
             builder.Append(format.ListType switch
             {
-                Microsoft.UI.Text.MarkerType.LowercaseEnglishLetter => @"\pnlcltr",
-                Microsoft.UI.Text.MarkerType.UppercaseEnglishLetter => @"\pnucltr",
-                Microsoft.UI.Text.MarkerType.LowercaseRoman => @"\pnlcrm",
-                Microsoft.UI.Text.MarkerType.UppercaseRoman => @"\pnucrm",
+                RichTextMarker.LowercaseEnglishLetter => @"\pnlcltr",
+                RichTextMarker.UppercaseEnglishLetter => @"\pnucltr",
+                RichTextMarker.LowercaseRoman => @"\pnlcrm",
+                RichTextMarker.UppercaseRoman => @"\pnucrm",
                 _ => @"\pndec"
             });
             builder.Append(@"\pnstart").Append(Math.Max(1, format.ListStart));
@@ -1070,30 +1062,30 @@ public static class RichTextRtfCodec
     }
 
     private static void AppendLineSpacing(
-        Microsoft.UI.Text.RichParagraphFormatState format,
+        RichParagraphFormat format,
         StringBuilder builder)
     {
         int twips = format.LineSpacingRule switch
         {
-            Microsoft.UI.Text.LineSpacingRule.OneAndHalf => 360,
-            Microsoft.UI.Text.LineSpacingRule.Double => 480,
-            Microsoft.UI.Text.LineSpacingRule.Multiple =>
+            RichTextLineSpacing.OneAndHalf => 360,
+            RichTextLineSpacing.Double => 480,
+            RichTextLineSpacing.Multiple =>
                 Math.Max(1, (int)MathF.Round(format.LineSpacing * 240f)),
-            Microsoft.UI.Text.LineSpacingRule.Exactly =>
+            RichTextLineSpacing.Exactly =>
                 -Math.Max(1, (int)MathF.Round(MathF.Abs(format.LineSpacing) * 20f)),
-            Microsoft.UI.Text.LineSpacingRule.AtLeast =>
+            RichTextLineSpacing.AtLeast =>
                 Math.Max(1, (int)MathF.Round(MathF.Abs(format.LineSpacing) * 20f)),
             _ => 0
         };
         if (twips == 0) return;
         builder.Append(@"\sl").Append(twips);
-        builder.Append(format.LineSpacingRule is Microsoft.UI.Text.LineSpacingRule.OneAndHalf or
-            Microsoft.UI.Text.LineSpacingRule.Double or Microsoft.UI.Text.LineSpacingRule.Multiple
+        builder.Append(format.LineSpacingRule is RichTextLineSpacing.OneAndHalf or
+            RichTextLineSpacing.Double or RichTextLineSpacing.Multiple
             ? @"\slmult1"
             : @"\slmult0");
     }
 
-    private static void AppendPicture(RichTextEmbeddedObject embedded, StringBuilder builder)
+    private static void AppendPicture(RichTextObject embedded, StringBuilder builder)
     {
         ReadOnlySpan<byte> data = embedded.Data.Span;
         builder.Append(@"{\pict");
@@ -1137,7 +1129,7 @@ public static class RichTextRtfCodec
     private static bool TryDecodePicture(
         string source,
         int start,
-        out RichTextEmbeddedObject? embedded)
+        out RichTextObject? embedded)
     {
         int depth = 0;
         int width = 0;
@@ -1206,11 +1198,9 @@ public static class RichTextRtfCodec
         string alternateText = DecodePictureAlternateText(source.AsSpan(start, Math.Max(0, end - start)));
         int logicalWidth = widthGoal != 0 ? Math.Max(1, (int)MathF.Round(widthGoal / 20f)) : Math.Max(1, width);
         int logicalHeight = heightGoal != 0 ? Math.Max(1, (int)MathF.Round(heightGoal / 20f)) : Math.Max(1, height);
-        embedded = new RichTextEmbeddedObject(
+        embedded = new RichTextObject(
             logicalWidth,
             logicalHeight,
-            logicalHeight,
-            Microsoft.UI.Text.VerticalCharacterAlignment.Baseline,
             alternateText,
             payload.ToArray());
         return true;
@@ -1284,78 +1274,48 @@ public static class RichTextRtfCodec
         }
     }
 
-    private static void AppendUnderline(RichTextStyle style, StringBuilder builder)
+    private static void AppendUnderline(RichTextFormat style, StringBuilder builder)
     {
         if (!style.IsUnderline) return;
-        builder.Append(style.UnderlineType switch
+        builder.Append(style.Underline switch
         {
-            Microsoft.UI.Text.UnderlineType.Double => @"\uldb ",
-            Microsoft.UI.Text.UnderlineType.Dotted or Microsoft.UI.Text.UnderlineType.ThickDotted => @"\uld ",
-            Microsoft.UI.Text.UnderlineType.Dash or Microsoft.UI.Text.UnderlineType.LongDash or Microsoft.UI.Text.UnderlineType.ThickDash => @"\uldash ",
-            Microsoft.UI.Text.UnderlineType.Wave or Microsoft.UI.Text.UnderlineType.DoubleWave or Microsoft.UI.Text.UnderlineType.HeavyWave => @"\ulwave ",
+            RichTextUnderline.Double => @"\uldb ",
+            RichTextUnderline.Dotted or RichTextUnderline.ThickDotted => @"\uld ",
+            RichTextUnderline.Dash or RichTextUnderline.LongDash or RichTextUnderline.ThickDash => @"\uldash ",
+            RichTextUnderline.Wave or RichTextUnderline.DoubleWave or RichTextUnderline.HeavyWave => @"\ulwave ",
             _ => @"\ul "
         });
     }
 
     private static void AddColor(
-        Brush? brush,
+        uint? value,
         List<RtfColor> colors,
         Dictionary<RtfColor, int> indices)
     {
-        if (!TryGetColor(brush, out RtfColor color) || indices.ContainsKey(color)) return;
+        if (!TryGetColor(value, out RtfColor color) || indices.ContainsKey(color)) return;
         indices.Add(color, colors.Count);
         colors.Add(color);
     }
 
-    private static bool TryGetColor(Brush? brush, out RtfColor color)
+    private static bool TryGetColor(uint? value, out RtfColor color)
     {
-        if (brush is SolidColorBrush solid)
-        {
-            Vector4 value = Vector4.Clamp(solid.Color, Vector4.Zero, Vector4.One);
-            color = new RtfColor(
-                (byte)MathF.Round(value.X * 255f),
-                (byte)MathF.Round(value.Y * 255f),
-                (byte)MathF.Round(value.Z * 255f));
-            return true;
-        }
-        color = default;
-        return false;
+        color = value is { } argb ? new RtfColor((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb) : default;
+        return value is not null;
     }
 
-    private static IReadOnlyDictionary<int, string> ExtractFontTable(string rtf)
+    private static RtfFontTable ExtractFontTable(string rtf, RtfCodePage document)
     {
-        var result = new Dictionary<int, string>();
-        if (!TryExtractDestination(rtf, @"{\fonttbl", out ReadOnlySpan<char> table)) return result;
-        for (int index = 0; index < table.Length - 2; index++)
-        {
-            if (table[index] != '\\' || table[index + 1] != 'f' || !char.IsDigit(table[index + 2])) continue;
-            int cursor = index + 2;
-            int fontIndex = 0;
-            while (cursor < table.Length && char.IsDigit(table[cursor]))
-                fontIndex = checked(fontIndex * 10 + table[cursor++] - '0');
-            int semicolon = table[cursor..].IndexOf(';');
-            if (semicolon < 0) break;
-            ReadOnlySpan<char> entry = table.Slice(cursor, semicolon);
-            var name = new StringBuilder();
-            for (int entryIndex = 0; entryIndex < entry.Length; entryIndex++)
-            {
-                char character = entry[entryIndex];
-                if (character is '{' or '}') continue;
-                if (character == '\\')
-                {
-                    entryIndex++;
-                    while (entryIndex < entry.Length && char.IsLetter(entry[entryIndex])) entryIndex++;
-                    while (entryIndex < entry.Length && (entry[entryIndex] == '-' || char.IsDigit(entry[entryIndex]))) entryIndex++;
-                    if (entryIndex < entry.Length && entry[entryIndex] != ' ') entryIndex--;
-                    continue;
-                }
-                name.Append(character);
-            }
-            string family = name.ToString().Trim();
-            if (family.Length > 0) result[fontIndex] = family;
-            index = cursor + semicolon;
-        }
-        return result;
+        TryExtractDestination(rtf, @"{\fonttbl", out ReadOnlySpan<char> table);
+        return new RtfFontTable(table, document);
+    }
+
+    private static RtfCodePage GetDocumentCodePage(string rtf)
+    {
+        if (TryFindControlNumber(rtf, "ansicpg", out int number) && number > 0) return RtfCodePage.Get(number);
+        ReadOnlySpan<char> header = rtf.AsSpan(0, Math.Min(rtf.Length, 64));
+        if (header.Contains(@"\pca", StringComparison.Ordinal)) return RtfCodePage.Get(850);
+        if (header.Contains(@"\pc\", StringComparison.Ordinal)) return RtfCodePage.Get(437);
+        return header.Contains(@"\mac\", StringComparison.Ordinal) ? RtfCodePage.Get(10000) : RtfCodePage.Default;
     }
 
     private static IReadOnlyList<RtfColor?> ExtractColorTable(string rtf)
@@ -1397,9 +1357,9 @@ public static class RichTextRtfCodec
         return result;
     }
 
-    private static IReadOnlyDictionary<int, Microsoft.UI.Text.MarkerType[]> ExtractListDefinitions(string rtf)
+    private static IReadOnlyDictionary<int, RichTextMarker[]> ExtractListDefinitions(string rtf)
     {
-        var definitions = new Dictionary<int, Microsoft.UI.Text.MarkerType[]>();
+        var definitions = new Dictionary<int, RichTextMarker[]>();
         if (TryExtractEitherDestination(rtf, @"{\*\listtable", @"{\listtable", out ReadOnlySpan<char> listTable))
         {
             int searchStart = 0;
@@ -1407,7 +1367,7 @@ public static class RichTextRtfCodec
             {
                 searchStart = groupStart + group.Length;
                 if (!TryFindControlNumber(group, "listid", out int listId)) continue;
-                var levels = new List<Microsoft.UI.Text.MarkerType>();
+                var levels = new List<RichTextMarker>();
                 int controlStart = 0;
                 while (TryFindControlNumber(group, "levelnfc", controlStart, out int nfc, out int controlEnd))
                 {
@@ -1415,12 +1375,12 @@ public static class RichTextRtfCodec
                     controlStart = controlEnd;
                 }
                 definitions[listId] = levels.Count == 0
-                    ? [Microsoft.UI.Text.MarkerType.Arabic]
+                    ? [RichTextMarker.Arabic]
                     : levels.ToArray();
             }
         }
 
-        var overrides = new Dictionary<int, Microsoft.UI.Text.MarkerType[]>();
+        var overrides = new Dictionary<int, RichTextMarker[]>();
         if (!TryExtractEitherDestination(rtf, @"{\*\listoverridetable", @"{\listoverridetable", out ReadOnlySpan<char> overrideTable))
             return overrides;
         int overrideSearchStart = 0;
@@ -1430,30 +1390,30 @@ public static class RichTextRtfCodec
             if (!TryFindControlNumber(group, "listid", out int listId) ||
                 !TryFindControlNumber(group, "ls", out int overrideIndex))
                 continue;
-            if (definitions.TryGetValue(listId, out Microsoft.UI.Text.MarkerType[]? levels))
+            if (definitions.TryGetValue(listId, out RichTextMarker[]? levels))
                 overrides[overrideIndex] = levels;
         }
         return overrides;
     }
 
-    private static Microsoft.UI.Text.MarkerType ResolveListType(
-        IReadOnlyDictionary<int, Microsoft.UI.Text.MarkerType[]> lists,
+    private static RichTextMarker ResolveListType(
+        IReadOnlyDictionary<int, RichTextMarker[]> lists,
         int overrideIndex,
         int levelIndex)
     {
-        if (!lists.TryGetValue(overrideIndex, out Microsoft.UI.Text.MarkerType[]? levels) || levels.Length == 0)
-            return Microsoft.UI.Text.MarkerType.Arabic;
+        if (!lists.TryGetValue(overrideIndex, out RichTextMarker[]? levels) || levels.Length == 0)
+            return RichTextMarker.Arabic;
         return levels[Math.Clamp(levelIndex, 0, levels.Length - 1)];
     }
 
-    private static Microsoft.UI.Text.MarkerType MapListNumberFormat(int numberFormat) => numberFormat switch
+    private static RichTextMarker MapListNumberFormat(int numberFormat) => numberFormat switch
     {
-        1 => Microsoft.UI.Text.MarkerType.UppercaseRoman,
-        2 => Microsoft.UI.Text.MarkerType.LowercaseRoman,
-        3 => Microsoft.UI.Text.MarkerType.UppercaseEnglishLetter,
-        4 => Microsoft.UI.Text.MarkerType.LowercaseEnglishLetter,
-        23 => Microsoft.UI.Text.MarkerType.Bullet,
-        _ => Microsoft.UI.Text.MarkerType.Arabic
+        1 => RichTextMarker.UppercaseRoman,
+        2 => RichTextMarker.LowercaseRoman,
+        3 => RichTextMarker.UppercaseEnglishLetter,
+        4 => RichTextMarker.LowercaseEnglishLetter,
+        23 => RichTextMarker.Bullet,
+        _ => RichTextMarker.Arabic
     };
 
     private static bool TryExtractEitherDestination(
@@ -1611,19 +1571,19 @@ public static class RichTextRtfCodec
         return builder.ToString();
     }
 
-    private static RichTextSpan[] Coalesce(List<RichTextSpan> spans)
+    private static RichTextRun[] Coalesce(List<RichTextRun> spans)
     {
         if (spans.Count < 2) return spans.ToArray();
-        var result = new List<RichTextSpan>(spans.Count);
-        foreach (RichTextSpan span in spans)
+        var result = new List<RichTextRun>(spans.Count);
+        foreach (RichTextRun span in spans)
         {
             if (span.Text.Length == 0) continue;
             if (result.Count > 0 &&
-                result[^1].Style.Equals(span.Style) &&
+                result[^1].Format.Equals(span.Format) &&
                 result[^1].Text.Length + span.Text.Length <= MaxCoalescedTextLength)
             {
-                RichTextSpan prior = result[^1];
-                result[^1] = new RichTextSpan(prior.Text + span.Text, prior.Style);
+                RichTextRun prior = result[^1];
+                result[^1] = new RichTextRun(prior.Text + span.Text, prior.Format);
             }
             else
             {
@@ -1634,35 +1594,23 @@ public static class RichTextRtfCodec
     }
 
     private static void RemoveTrailingCharacter(
-        List<RichTextSpan> spans,
+        List<RichTextRun> spans,
         ref int outputLength,
         char character)
     {
         if (spans.Count == 0 || spans[^1].Text.Length == 0 || spans[^1].Text[^1] != character) return;
-        RichTextSpan last = spans[^1];
+        RichTextRun last = spans[^1];
         if (last.Text.Length == 1) spans.RemoveAt(spans.Count - 1);
-        else spans[^1] = new RichTextSpan(last.Text[..^1], last.Style);
+        else spans[^1] = new RichTextRun(last.Text[..^1], last.Format);
         outputLength--;
     }
-
-    private static char DecodeWindows1252(byte value) => value switch
-    {
-        0x80 => '\u20AC', 0x82 => '\u201A', 0x83 => '\u0192', 0x84 => '\u201E',
-        0x85 => '\u2026', 0x86 => '\u2020', 0x87 => '\u2021', 0x88 => '\u02C6',
-        0x89 => '\u2030', 0x8A => '\u0160', 0x8B => '\u2039', 0x8C => '\u0152',
-        0x8E => '\u017D', 0x91 => '\u2018', 0x92 => '\u2019', 0x93 => '\u201C',
-        0x94 => '\u201D', 0x95 => '\u2022', 0x96 => '\u2013', 0x97 => '\u2014',
-        0x98 => '\u02DC', 0x99 => '\u2122', 0x9A => '\u0161', 0x9B => '\u203A',
-        0x9C => '\u0153', 0x9E => '\u017E', 0x9F => '\u0178',
-        _ => (char)value
-    };
 
     private static void ApplyParsedLineSpacing(ref ParserState state)
     {
         int twips = state.LineSpacingTwips;
         if (twips == 0)
         {
-            state.ParagraphFormat.LineSpacingRule = Microsoft.UI.Text.LineSpacingRule.Single;
+            state.ParagraphFormat.LineSpacingRule = RichTextLineSpacing.Single;
             state.ParagraphFormat.LineSpacing = 0f;
             return;
         }
@@ -1670,31 +1618,31 @@ public static class RichTextRtfCodec
         {
             if (twips == 360)
             {
-                state.ParagraphFormat.LineSpacingRule = Microsoft.UI.Text.LineSpacingRule.OneAndHalf;
+                state.ParagraphFormat.LineSpacingRule = RichTextLineSpacing.OneAndHalf;
                 state.ParagraphFormat.LineSpacing = 1.5f;
             }
             else if (twips == 480)
             {
-                state.ParagraphFormat.LineSpacingRule = Microsoft.UI.Text.LineSpacingRule.Double;
+                state.ParagraphFormat.LineSpacingRule = RichTextLineSpacing.Double;
                 state.ParagraphFormat.LineSpacing = 2f;
             }
             else
             {
-                state.ParagraphFormat.LineSpacingRule = Microsoft.UI.Text.LineSpacingRule.Multiple;
+                state.ParagraphFormat.LineSpacingRule = RichTextLineSpacing.Multiple;
                 state.ParagraphFormat.LineSpacing = twips / 240f;
             }
             return;
         }
         state.ParagraphFormat.LineSpacingRule = twips < 0
-            ? Microsoft.UI.Text.LineSpacingRule.Exactly
-            : Microsoft.UI.Text.LineSpacingRule.AtLeast;
+            ? RichTextLineSpacing.Exactly
+            : RichTextLineSpacing.AtLeast;
         state.ParagraphFormat.LineSpacing = MathF.Abs(twips) / 20f;
     }
 
     private static void ApplyParsedTableCellMetadata(ref ParserState state)
     {
         var spans = new List<int>(state.TableCellMergeFlags.Count);
-        var backgrounds = new List<Brush?>(state.TableCellMergeFlags.Count);
+        var backgrounds = new List<uint?>(state.TableCellMergeFlags.Count);
         var verticalMergeFlags = new List<byte>(state.TableCellMergeFlags.Count);
         for (int index = 0; index < state.TableCellMergeFlags.Count; index++)
         {
@@ -1721,7 +1669,7 @@ public static class RichTextRtfCodec
         public bool Bold;
         public bool Italic;
         public bool Underline;
-        public Microsoft.UI.Text.UnderlineType UnderlineType;
+        public RichTextUnderline UnderlineType;
         public bool Strikethrough;
         public bool Hidden;
         public bool Protected;
@@ -1738,19 +1686,19 @@ public static class RichTextRtfCodec
         public int BackgroundColorIndex;
         public string? LanguageTag;
         public string? Link;
-        public FlowDirection? FlowDirection;
+        public RichTextDirection? Direction;
         public int UnicodeSkipCount;
         public bool SkipDestination;
-        public Microsoft.UI.Text.RichParagraphFormatState ParagraphFormat;
-        public Microsoft.UI.Text.TabAlignment PendingTabAlignment;
-        public Microsoft.UI.Text.TabLeader PendingTabLeader;
+        public RichParagraphFormat ParagraphFormat;
+        public RichTextTabAlignment PendingTabAlignment;
+        public RichTextTabLeader PendingTabLeader;
         public int LineSpacingTwips;
         public bool LineSpacingMultiple;
         public bool IsListDefinition;
         public int ListOverrideIndex;
         public bool IsTableRow;
         public List<float> TableCellRightEdges;
-        public List<Brush?> TableCellBackgrounds;
+        public List<uint?> TableCellBackgrounds;
         public List<byte> TableCellMergeFlags;
         public List<byte> TableCellVerticalMergeFlags;
         public int PendingTableCellBackgroundColorIndex;
@@ -1761,18 +1709,18 @@ public static class RichTextRtfCodec
         public bool ParsingTableCellBorder;
         public IReadOnlyDictionary<int, string> Fonts;
         public IReadOnlyList<RtfColor?> Colors;
-        public IReadOnlyDictionary<int, Microsoft.UI.Text.MarkerType[]> Lists;
+        public IReadOnlyDictionary<int, RichTextMarker[]> Lists;
 
         public ParserState(
-            RichTextStyle style,
+            RichTextFormat style,
             IReadOnlyDictionary<int, string> fonts,
             IReadOnlyList<RtfColor?> colors,
-            IReadOnlyDictionary<int, Microsoft.UI.Text.MarkerType[]> lists)
+            IReadOnlyDictionary<int, RichTextMarker[]> lists)
         {
             Bold = style.IsBold;
             Italic = style.IsItalic;
             Underline = style.IsUnderline;
-            UnderlineType = style.UnderlineType;
+            UnderlineType = style.Underline;
             Strikethrough = style.IsStrikethrough;
             Hidden = style.IsHidden;
             Protected = style.IsProtected;
@@ -1789,19 +1737,19 @@ public static class RichTextRtfCodec
             BackgroundColorIndex = 0;
             LanguageTag = style.LanguageTag;
             Link = style.Link;
-            FlowDirection = style.FlowDirection;
+            Direction = style.Direction;
             UnicodeSkipCount = 1;
             SkipDestination = false;
-            ParagraphFormat = new Microsoft.UI.Text.RichParagraphFormatState();
-            PendingTabAlignment = Microsoft.UI.Text.TabAlignment.Left;
-            PendingTabLeader = Microsoft.UI.Text.TabLeader.Spaces;
+            ParagraphFormat = new RichParagraphFormat();
+            PendingTabAlignment = RichTextTabAlignment.Left;
+            PendingTabLeader = RichTextTabLeader.Spaces;
             LineSpacingTwips = 0;
             LineSpacingMultiple = false;
             IsListDefinition = false;
             ListOverrideIndex = 0;
             IsTableRow = false;
             TableCellRightEdges = new List<float>();
-            TableCellBackgrounds = new List<Brush?>();
+            TableCellBackgrounds = new List<uint?>();
             TableCellMergeFlags = new List<byte>();
             TableCellVerticalMergeFlags = new List<byte>();
             PendingTableCellBackgroundColorIndex = 0;
@@ -1815,25 +1763,24 @@ public static class RichTextRtfCodec
             Lists = lists;
         }
 
-        public readonly RichTextStyle ToStyle(RichTextStyle fallback)
+        public readonly RichTextFormat ToStyle(RichTextFormat fallback)
         {
-            string? family = Fonts.TryGetValue(FontIndex, out string? fontName) ? fontName : fallback.FontName;
-            Brush? foreground = ResolveColor(ForegroundColorIndex) ?? fallback.Foreground;
-            Brush? background = ResolveColor(BackgroundColorIndex) ?? fallback.Background;
+            string? family = Fonts.TryGetValue(FontIndex, out string? fontName) ? fontName : fallback.FontFamily;
+            uint? foreground = ResolveColor(ForegroundColorIndex) ?? fallback.Foreground;
+            uint? background = ResolveColor(BackgroundColorIndex) ?? fallback.Background;
             return fallback with
             {
                 FontSize = FontSize,
-                FontName = family,
-                Font = string.IsNullOrWhiteSpace(family) ? fallback.Font : FontApi.Manager.MatchFamily(family) ?? fallback.Font,
+                FontFamily = family,
                 Foreground = foreground,
                 Background = background,
                 LanguageTag = LanguageTag,
                 Link = Link,
-                FlowDirection = FlowDirection,
+                Direction = Direction,
                 IsBold = Bold,
                 IsItalic = Italic,
                 IsUnderline = Underline,
-                UnderlineType = UnderlineType,
+                Underline = UnderlineType,
                 IsStrikethrough = Strikethrough,
                 IsHidden = Hidden,
                 IsProtected = Protected,
@@ -1847,13 +1794,13 @@ public static class RichTextRtfCodec
             };
         }
 
-        private readonly Brush? ResolveColor(int index)
+        private readonly uint? ResolveColor(int index)
         {
             if ((uint)index >= (uint)Colors.Count || Colors[index] is not RtfColor color) return null;
-            return new SolidColorBrush(new Vector4(color.Red / 255f, color.Green / 255f, color.Blue / 255f, 1f));
+            return 0xFF000000u | (uint)color.Red << 16 | (uint)color.Green << 8 | color.Blue;
         }
 
-        public readonly Brush? ResolveTableColor(int index) => ResolveColor(index);
+        public readonly uint? ResolveTableColor(int index) => ResolveColor(index);
     }
 
     private readonly record struct RtfColor(byte Red, byte Green, byte Blue);

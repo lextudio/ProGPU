@@ -1,0 +1,20 @@
+  replaced 0 0 12
+set: length=12 version=1 change=0,0,12,True,True [hello\r\nworld]
+bold: length=12 version=2 change=2,6,6,False,False [he] [llo\r\nw|b] [orld]
+  replaced 3 0 2
+insert inside: length=14 version=3 change=3,0,2,True,False [he] [lXYlo\r\nw|b] [orld]
+  replaced 0 0 6
+insert start: length=20 version=4 change=0,0,6,True,False [start he] [lXYlo\r\nw|b] [orld]
+  replaced 4 5 0
+delete: length=15 version=5 change=4,5,0,True,False [star] [XYlo\r\nw|b] [orld]
+  replaced 1 3 2
+replace: length=14 version=6 change=1,3,2,True,False [s] [a|b] [b] [XYlo\r\nw|b] [orld]
+  replaced 14 0 1
+  replaced 0 1 0
+two changes: length=14 version=8 change=0,0,1,True,True [a|b] [b] [XYlo\r\nw|b] [orld] [!|b]
+paragraphs 0-8 0-8 0-8 0-8 0-8 0-8 0-8 7-8 8-14 8-14 8-14 8-14 8-14 8-14 8-14
+range b|XYl
+  replaced 0 14 12
+restore: length=12 version=9 change=0,14,12,True,True [hello\r\nworld]
+  replaced 0 12 3
+reset: length=3 version=10 change=0,12,3,True,True [xy|b] [z]

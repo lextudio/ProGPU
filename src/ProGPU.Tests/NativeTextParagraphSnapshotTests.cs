@@ -313,4 +313,20 @@ public sealed class NativeTextParagraphSnapshotTests
         Assert.Throws<ArgumentException>(() => NativeTextParagraphSnapshot.DecodeUtf16("abcd", output));
         Assert.Equal(123U, output[0].CodePoint);
     }
+
+    [Fact]
+    public void LineIndexFindsEachLinesBoxesAndCarets()
+    {
+        NativeTextClusterBox[] boxes = [new() { LineIndex = 0 }, new() { LineIndex = 0 }, new() { LineIndex = 2 }];
+        NativeTextCaretStop[] carets = [new() { LineIndex = 0 }, new() { LineIndex = 1 }, new() { LineIndex = 2 }];
+
+        var lines = new NativeTextLineIndex(3, boxes, carets);
+
+        Assert.True(lines.IsComplete);
+        Assert.Equal([0..2, 2..2, 2..3], Enumerable.Range(0, 3).Select(lines.GetBoxes));
+        Assert.Equal([0..1, 1..2, 2..3], Enumerable.Range(0, 3).Select(lines.GetCarets));
+        Assert.False(new NativeTextLineIndex(2, boxes, carets).IsComplete);
+        Assert.Throws<ArgumentOutOfRangeException>(() => lines.GetBoxes(3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => lines.GetCarets(-1));
+    }
 }

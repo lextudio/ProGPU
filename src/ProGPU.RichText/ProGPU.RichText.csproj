@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Framework-neutral rich-text document model, RTF interchange, and editing history shared by the WinUI, Windows Forms, and WPF layers.</Description>
+  </PropertyGroup>
+  <!--
+    The styled-text buffer, its change record and the RTF codec are framework-neutral and compiled here, but their
+    sources stay at the paths upstream ProGPU.WinUI keeps them, to keep merges from upstream simple. ProGPU.WinUI
+    excludes them and keeps only its adapters (*.WinUI.cs).
+  -->
+  <ItemGroup>
+    <Compile Include="..\ProGPU.WinUI\Documents\RichTextBuffer.cs" Link="Shared/StyledTextBuffer.cs" />
+    <Compile Include="..\ProGPU.WinUI\Documents\RichTextBufferChange.cs" Link="Shared/StyledTextChange.cs" />
+    <Compile Include="..\ProGPU.WinUI\Documents\RichTextRtfCodec.cs" Link="Shared/RtfCodec.cs" />
+  </ItemGroup>
+</Project>
