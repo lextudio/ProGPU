@@ -1057,6 +1057,15 @@ public unsafe partial class GlyphAtlas : IDisposable
         return GetOrCreateGlyphByIndex(font, glyphIdx, size, subpixelX);
     }
 
+    /// <summary>
+    /// Whether a grayscale request for this glyph would be rasterized by <see cref="MaskProvider"/>.
+    /// A compositor uses it to keep such glyphs in the atlas instead of a vector fallback.
+    /// </summary>
+    public bool CanUseMaskProvider(TtfFont font, ushort glyphIdx, float size) =>
+        !ForceBuiltInRasterizer &&
+        _maskProvider is { } provider &&
+        provider.CanRasterize(font, glyphIdx, size);
+
     public GlyphInfo GetOrCreateGlyphByIndex(
         TtfFont font,
         ushort glyphIdx,
@@ -1071,10 +1080,9 @@ public unsafe partial class GlyphAtlas : IDisposable
         // Provider coverage and built-in coverage of one glyph differ, so a
         // provider-eligible request gets its own key: bit 7 of the phase byte
         // marks provider coverage and bit 6 light ink (the phase uses 0-3).
-        var maskProvider = allowMaskProvider && !ForceBuiltInRasterizer &&
-            _maskProvider is { } candidate && candidate.CanRasterize(font, glyphIdx, size)
-                ? candidate
-                : null;
+        var maskProvider = allowMaskProvider && CanUseMaskProvider(font, glyphIdx, size)
+            ? _maskProvider
+            : null;
         var key = new GlyphKey(font, glyphIdx, size,
             maskProvider == null ? subpixelX
                 : (byte)(subpixelX | 0x80 | (lightInk ? 0x40 : 0)));
