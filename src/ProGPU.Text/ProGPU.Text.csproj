@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\ProGPU.Text.Shaping\ShapingEngineSources.props" />
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -16,6 +17,7 @@
     <ProjectReference Include="..\ProGPU.Vector\ProGPU.Vector.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="UnicodeNormalizationData.bin" LogicalName="ProGPU.Text.UnicodeNormalizationData.bin" />
+    <Compile Remove="@(ProGpuShapingEngineSource)" />
+    <None Remove="UnicodeNormalizationData.bin" />
   </ItemGroup>
 </Project>

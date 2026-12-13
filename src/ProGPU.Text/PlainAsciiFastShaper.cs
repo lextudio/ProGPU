@@ -34,11 +34,11 @@ internal static class PlainAsciiFastShaper
         Tag("abvm"), Tag("blwm")
     ];
 
-    private static readonly ConditionalWeakTable<TtfFont, FontCache> s_cache = new();
+    private static readonly ConditionalWeakTable<IShapingFontFace, FontCache> s_cache = new();
 
     public static bool TryShape(
         ReadOnlySpan<char> text,
-        TtfFont font,
+        IShapingFontFace font,
         in ShapingRequest request,
         ShapingBuffer buffer)
     {
@@ -81,7 +81,7 @@ internal static class PlainAsciiFastShaper
 
     public static bool TryShape(
         ReadOnlySpan<char> text,
-        TtfFont font,
+        IShapingFontFace font,
         TextShapingOptions options,
         ShapingBuffer buffer)
     {
@@ -101,7 +101,7 @@ internal static class PlainAsciiFastShaper
 
     public static bool TryShapeScaled(
         ReadOnlySpan<char> text,
-        TtfFont font,
+        IShapingFontFace font,
         float fontSize,
         TextShapingOptions options,
         out ShapedGlyph[] result)
@@ -128,7 +128,7 @@ internal static class PlainAsciiFastShaper
 
     private static bool TryResolveTable(
         ReadOnlySpan<char> text,
-        TtfFont font,
+        IShapingFontFace font,
         TextShapingOptions options,
         out PlainAsciiTable? table)
     {
@@ -203,12 +203,12 @@ internal static class PlainAsciiFastShaper
 
     private sealed class FontCache
     {
-        private readonly TtfFont _font;
+        private readonly IShapingFontFace _font;
         private readonly object _lock = new();
         private PlainAsciiTable? _dfltTable;
         private PlainAsciiTable? _latinTable;
 
-        public FontCache(TtfFont font) => _font = font;
+        public FontCache(IShapingFontFace font) => _font = font;
 
         public PlainAsciiTable? GetTable(bool useLatin)
         {
@@ -245,7 +245,7 @@ internal static class PlainAsciiFastShaper
 
     private sealed class PlainAsciiTable
     {
-        private readonly TtfFont _font;
+        private readonly IShapingFontFace _font;
         private readonly TextShapingOptions _probeOptions;
         private readonly GlyphEntry[] _entries = new GlyphEntry[AsciiCount];
         private readonly int[] _pairKern;
@@ -255,7 +255,7 @@ internal static class PlainAsciiFastShaper
 
         public bool Usable { get; }
 
-        public PlainAsciiTable(TtfFont font, string effectiveScript)
+        public PlainAsciiTable(IShapingFontFace font, string effectiveScript)
         {
             _font = font;
             _probeOptions = new TextShapingOptions
@@ -264,7 +264,7 @@ internal static class PlainAsciiFastShaper
                 Direction = ShapingDirection.LeftToRight
             };
 
-            if (font.HasActiveFontVariations)
+            if (font.HasActiveVariations)
             {
                 Usable = false;
                 _pairKern = Array.Empty<int>();

@@ -18,14 +18,7 @@ public sealed class CpuOpenTypeShaper : IOpenTypeShaper
     {
         ArgumentNullException.ThrowIfNull(font);
         ArgumentNullException.ThrowIfNull(buffer);
-        if (font is not TtfShapingFontFace ttfFace)
-        {
-            throw new ArgumentException(
-                $"{nameof(CpuOpenTypeShaper)} requires a {nameof(TtfShapingFontFace)} so the parsed, immutable font tables can be reused.",
-                nameof(font));
-        }
-
-        if (PlainAsciiFastShaper.TryShape(text, ttfFace.Font, request, buffer))
+        if (PlainAsciiFastShaper.TryShape(text, font, request, buffer))
         {
             return;
         }
@@ -80,7 +73,7 @@ public sealed class CpuOpenTypeShaper : IOpenTypeShaper
 
         OpenTypeTextShaper.ShapeDesignUnits(
             text.ToString(),
-            ttfFace.Font,
+            font,
             options,
             buffer,
             request.PreContext,
