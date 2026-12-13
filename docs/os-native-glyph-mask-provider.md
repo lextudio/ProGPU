@@ -223,22 +223,40 @@ drawn natively by `CTLineDraw`. B matches D in stem weight and shape; A is
 visibly lighter, which is the complaint this work addresses. Advances are
 ProGPU's in A-C and CoreText's in D and agree for this font.
 
+## Variable fonts, protected system faces and CFF
+
+- A variable-font instance is drawn at its axis coordinates: the provider applies
+  every axis of `TtfFont.VariationSettings` with
+  `CTFontDescriptorCreateCopyWithVariation`. The default instance gets each
+  axis's `fvar` default explicitly, because CoreText does not necessarily draw a
+  face loaded from data at its defaults (SF Pro came out at its lightest
+  weight). Checked with SF Pro at wght 100, 400 and 900: CoreText ink is
+  1.09-1.45x ProGPU's at every weight (font smoothing), not a fixed weight.
+- CoreText refuses to load some system faces from memory (the reserved UI faces
+  such as PingFang UI return no descriptors). When `TtfFont.FilePath` is known
+  the provider loads the file's descriptors instead and picks the one with the
+  same PostScript name, glyph count and em size; otherwise the glyph stays on the
+  built-in rasterizer.
+- The compositor sends CFF glyphs down the vector path. A provider-eligible CFF
+  glyph (`GlyphAtlas.CanUseMaskProvider`, grayscale text) now stays in the atlas,
+  so Hiragino and other CFF faces get CoreText masks too.
+
 ## End-to-end check (2026-12-13)
 
 OpenDevelop's Debug build with LibreWPF's switch on, overlaid with ProGPU
 built from source: Latin text in the editor, document tabs, pad headers and the
 status bar is drawn by CoreText in the light and dark themes, at unchanged
-positions. CJK labels stay on the ProGPU rasterizer (their fallback face is
-declined, most likely as a variable font). On macOS the menu bar is AppKit's
-own and unaffected.
+positions. CJK text in the editor falls back to Maple Mono CN (OpenDevelop's
+editor family is `OpenMono, Maple Mono CN`) and is drawn by CoreText as well.
+On macOS the menu bar is AppKit's own and unaffected.
 
 ## Remaining work
 
-1. Variable-font instances: pass the instance's variation coordinates to
-   CoreText (`kCTFontVariationAttribute`) instead of declining them; this also
-   covers the system CJK fallback.
-2. Native C++/Rust ports if the provider is proposed upstream, as
+1. Native C++/Rust ports if the provider is proposed upstream, as
    `CONTRIBUTING.md` requires for cross-implementation features.
-3. First-use cost: one CoreGraphics context per glyph miss; batch misses into
+2. First-use cost: one CoreGraphics context per glyph miss; batch misses into
    one context if profiling shows stalls when a large file first scrolls in.
-4. A Linux provider driven by fontconfig (see above).
+3. A Linux provider driven by fontconfig (see above).
+4. Faces whose outlines ProGPU cannot read (Apple's `hvgl` table in PingFang
+   UI) are never chosen by ProGPU's font fallback, so CoreText cannot help
+   there without a layout change.

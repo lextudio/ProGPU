@@ -61,7 +61,7 @@ public partial class TtfFont : IEquatable<TtfFont>
             return this;
         }
 
-        var clone = new TtfFont(_data.ToArray(), FaceIndex);
+        var clone = new TtfFont(_data.ToArray(), FaceIndex) { FilePath = FilePath };
         if (VariationSettings.Count != 0)
         {
             clone = clone.WithVariations(VariationSettings);
@@ -207,6 +207,7 @@ public partial class TtfFont : IEquatable<TtfFont>
         SubfamilyName = source.SubfamilyName;
         FullName = source.FullName;
         PostScriptName = source.PostScriptName;
+        FilePath = source.FilePath;
         WeightClass = source.WeightClass;
         WidthClass = source.WidthClass;
         IsItalic = source.IsItalic;

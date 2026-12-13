@@ -689,6 +689,12 @@ public unsafe partial class Compositor : IDisposable
     private static readonly GlyphCoverageTransfer FinalCoverageTransfer =
         GlyphCoverageTransfer.DirectBackgroundExponentStep(16);
 
+    // CFF glyphs normally take the vector path; a glyph-mask provider rasterizes them as well as
+    // TrueType ones, so a provider-eligible CFF glyph stays in the atlas.
+    private bool UsesGlyphMaskProvider(TextRenderingMode mode, TtfFont font, ushort glyphIdx, float rasterFontSize) =>
+        mode == TextRenderingMode.Grayscale &&
+        _atlas.CanUseMaskProvider(font, glyphIdx, rasterFontSize);
+
     private static GlyphCoverageTransfer ResolveGlyphCoverageTransfer(
         in GlyphInfo info,
         GlyphCoverageTransfer commandTransfer) =>
@@ -14182,7 +14188,10 @@ CompilePathStroke:
                 glyphFont.TryGetBitmapGlyph(glyphIdx, rasterFontSize, out _);
 
             if (!hasBitmapGlyph &&
-                (cmd.UseVectorGlyphRendering || glyphFont.HasCffOutlines || atlasUpscale > 1.0001f))
+                (cmd.UseVectorGlyphRendering ||
+                 atlasUpscale > 1.0001f ||
+                 (glyphFont.HasCffOutlines &&
+                  !UsesGlyphMaskProvider(cmd.TextRenderingMode, glyphFont, glyphIdx, rasterFontSize))))
             {
                 CompileVectorGlyphFallback(
                     glyphFont,
@@ -14448,7 +14457,9 @@ CompilePathStroke:
             if (!hasBitmapGlyph &&
                 (cmd.UseVectorGlyphRendering ||
                  (!cmd.PreferGlyphAtlas &&
-                  (font.HasCffOutlines || atlasUpscale > 1.0001f))))
+                  (atlasUpscale > 1.0001f ||
+                   (font.HasCffOutlines &&
+                    !UsesGlyphMaskProvider(cmd.TextRenderingMode, font, glyphIdx, rasterFontSize))))))
             {
                 CompileVectorGlyphFallback(
                     font,
