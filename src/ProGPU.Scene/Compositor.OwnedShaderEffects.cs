@@ -11,7 +11,10 @@ public unsafe partial class Compositor
     private readonly List<OwnedShaderTarget> _ownedShaderTargets = [];
     private readonly HashSet<OwnedShaderEffectSource> _ownedShaderSourcesPreparing = [];
 
-    private ShaderEffectPreparationContext GetOwnedShaderTarget(OwnedShaderEffectSource source)
+    // Source recipes cap a sampler texture at this size; a raster scale must not push one over it.
+    private const float OwnedShaderRasterDimensionLimit = 4096f;
+
+    private ShaderEffectPreparationContext GetOwnedShaderTarget(OwnedShaderEffectSource source, float rasterScale)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         if (!_context.IsInitialized || _context.IsDeviceLost)
@@ -23,13 +26,34 @@ public unsafe partial class Compositor
             !EffectCaptureFrame.TryCreateSource(source.SourceCapture, source.SourceTranslation, scale,
                 _currentDpiScale, out var frame))
             throw new InvalidOperationException("The actual owned shader target cannot represent its source capture.");
+        if (rasterScale > 1f)
+        {
+            // Outward rounding can add a pixel on each side.
+            float limit = (OwnedShaderRasterDimensionLimit - 2f) / MathF.Max(frame.PixelWidth, frame.PixelHeight);
+            if (limit < rasterScale) rasterScale = MathF.Max(1f, MathF.Floor(limit * 8f) / 8f);
+            if (rasterScale > 1f && !EffectCaptureFrame.TryCreateSource(source.SourceCapture, source.SourceTranslation,
+                    scale * rasterScale, _currentDpiScale, out frame))
+                throw new InvalidOperationException("The actual owned shader target cannot represent its scaled source capture.");
+        }
         return new ShaderEffectPreparationContext(this, source, _currentProjection, viewport,
-            width, height, _currentDpiScale, frame);
+            width, height, _currentDpiScale, frame, rasterScale);
     }
 
-    private OwnedShaderTarget PrepareOwnedShaderEffect(OwnedShaderEffectRecording recording)
+    // The retained-picture pre-pass has no world transform. It prepares at the scale of the recording's last draw, so both
+    // passes agree on the target and nothing is rendered twice a frame.
+    private float GetLastOwnedShaderRasterScale(OwnedShaderEffectRecording recording)
     {
-        var context = GetOwnedShaderTarget(recording.Source);
+        for (int index = _ownedShaderTargets.Count - 1; index >= 0; index--)
+            if (ReferenceEquals(_ownedShaderTargets[index].Recording, recording))
+                return _ownedShaderTargets[index].Context.RasterScale;
+        return 1f;
+    }
+
+    // Sampler textures follow the scale of the world transform, as the effect's implicit input does: an effect inside a
+    // sampler's content is drawn through that sampler's own scale, which the target mapping does not hold.
+    private OwnedShaderTarget PrepareOwnedShaderEffect(OwnedShaderEffectRecording recording, float rasterScale)
+    {
+        var context = GetOwnedShaderTarget(recording.Source, rasterScale);
         foreach (var existing in _ownedShaderTargets)
         {
             if (!ReferenceEquals(existing.Recording, recording) || !existing.Context.Matches(context)) continue;
@@ -55,7 +79,7 @@ public unsafe partial class Compositor
                 throw new InvalidOperationException("An owned shader parameter generation cannot be transferred twice or after disposal.");
             parameters = result;
             parameters.ValidateDevice(_context);
-            if (!context.Matches(GetOwnedShaderTarget(recording.Source)))
+            if (!context.Matches(GetOwnedShaderTarget(recording.Source, rasterScale)))
                 throw new InvalidOperationException("Owned shader preparation changed its actual target or device.");
             candidate = new OwnedShaderTarget(this, recording, context, parameters, sourceLease, _frameNumber);
             parameters = null;
@@ -63,8 +87,9 @@ public unsafe partial class Compositor
 
             // Materialize before publishing the target variant. An exception
             // leaves every earlier target's parameters and texture unchanged.
+            _effectRasterScales[candidate.Visual] = context.RasterScale;
             PrepareEffectTexture(candidate.Visual);
-            if (!context.Matches(GetOwnedShaderTarget(recording.Source)))
+            if (!context.Matches(GetOwnedShaderTarget(recording.Source, rasterScale)))
                 throw new InvalidOperationException("Owned shader capture changed its actual target or device.");
             _ownedShaderTargets.Add(candidate);
             return candidate;
@@ -102,7 +127,7 @@ public unsafe partial class Compositor
 
     private void CompileOwnedShaderEffect(OwnedShaderEffectRecording recording, Matrix4x4 transform)
     {
-        OwnedShaderTarget target = PrepareOwnedShaderEffect(recording);
+        OwnedShaderTarget target = PrepareOwnedShaderEffect(recording, MeasureEffectRasterWorldScale(transform));
         var lease = target.Acquire();
         try { _frameRetainedResources.Add(lease); }
         catch { lease.Dispose(); throw; }
@@ -186,6 +211,7 @@ public unsafe partial class Compositor
             {
                 ExceptionDispatchInfo? failure = null;
                 compositor._effectCacheKeys.Remove(visual);
+                compositor._effectRasterScales.Remove(visual);
                 compositor._wpfShaderEffectDrawParams.Remove(visual);
                 if (compositor._effectTextures.Remove(visual, out var textures))
                     try { textures.Dispose(); }
