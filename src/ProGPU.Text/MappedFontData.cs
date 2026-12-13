@@ -38,8 +38,18 @@ internal sealed unsafe class MappedFontData : MemoryManager<byte>
 
         try
         {
-            var file = new FileInfo(path);
-            if (file.Length <= 0 || file.Length > int.MaxValue)
+            // Take the length from the open handle (fstat). FileInfo.Length stats the path and, for a file owned by
+            // another user such as an iOS system font, asks for the process's groups, which throws
+            // OutOfMemoryException on iOS.
+            using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 1,
+                FileOptions.RandomAccess);
+            long length = stream.Length;
+            if (length <= 0 || length > int.MaxValue)
             {
                 return false;
             }
@@ -48,25 +58,18 @@ internal sealed unsafe class MappedFontData : MemoryManager<byte>
             MemoryMappedViewAccessor? view = null;
             try
             {
-                using var stream = new FileStream(
-                    path,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.ReadWrite | FileShare.Delete,
-                    bufferSize: 1,
-                    FileOptions.RandomAccess);
                 mapping = MemoryMappedFile.CreateFromFile(
                     stream,
                     mapName: null,
-                    capacity: file.Length,
+                    capacity: length,
                     MemoryMappedFileAccess.Read,
                     HandleInheritability.None,
                     leaveOpen: true);
                 view = mapping.CreateViewAccessor(
                     0,
-                    file.Length,
+                    length,
                     MemoryMappedFileAccess.Read);
-                data = new MappedFontData(mapping, view, checked((int)file.Length));
+                data = new MappedFontData(mapping, view, checked((int)length));
                 mapping = null;
                 view = null;
                 return true;
