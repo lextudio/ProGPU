@@ -223,6 +223,77 @@ progpu_drawing_runtime_package_purposes=(
   "Drawing runtime closure: portable System.Drawing.Common implementation."
 )
 
+# Exact local-package closure assembled by OpenDevelop's macOS packaging job.
+#
+# The final job receives Windows x64/ARM64 native and DX12 payloads before it
+# adds macOS ARM64. Keep this list topologically ordered: it must be sufficient
+# for a clean NuGet restore using only the freshly built local feed. It is the
+# ProjectReference closure of WinUI, its Fluent theme, the native/DX backends,
+# Media.Scene and the SkiaSharp/System.Drawing shims, plus ProGPU.Media.Editing and
+# ProGPU.Fonts.*, which the mobile group (ProGPU.Android/iOS/Apple.Media) depends on:
+# OpenDevelop restores every ProGPU package from this published closure, none from nuget.org.
+progpu_opendevelop_macos_package_ids=(
+  ProGPU.Backend
+  ProGPU.Native.Sdk
+  ProGPU.Backend.Native
+  ProGPU.Backend.Dawn
+  ProGPU.Backend.Dx12
+  ProGPU.Media
+  ProGPU.Media.Scene
+  ProGPU.WinRT
+  ProGPU.Media.Editing
+  ProGPU.Text.Shaping
+  ProGPU.Transpiler
+  ProGPU.Compute
+  ProGPU.Vector
+  ProGPU.Text
+  ProGPU.Fonts.Inter
+  ProGPU.Fonts.Noto
+  ProGPU.Scene
+  ProGPU.Scene.Native
+  ProGPU.Layout
+  ProGPU.Virtualization
+  ProGPU.WinUI
+  ProGPU.WinUI.Themes.Fluent
+  ProGPU.SkiaSharp
+  ProGPU.System.Drawing.Common
+  LibreWPF.Interop
+)
+
+progpu_opendevelop_macos_package_projects=(
+  src/ProGPU.Backend/ProGPU.Backend.csproj
+  src/ProGPU.Native.Sdk/ProGPU.Native.Sdk.csproj
+  src/ProGPU.Backend.Native/ProGPU.Backend.Native.csproj
+  src/ProGPU.Backend.Dawn/ProGPU.Backend.Dawn.csproj
+  src/ProGPU.Backend.Dx12/ProGPU.Backend.Dx12.csproj
+  src/ProGPU.Media/ProGPU.Media.csproj
+  src/ProGPU.Media.Scene/ProGPU.Media.Scene.csproj
+  src/ProGPU.WinRT/ProGPU.WinRT.csproj
+  src/ProGPU.Media.Editing/ProGPU.Media.Editing.csproj
+  src/ProGPU.Text.Shaping/ProGPU.Text.Shaping.csproj
+  src/ProGPU.Transpiler/ProGPU.Transpiler.csproj
+  src/ProGPU.Compute/ProGPU.Compute.csproj
+  src/ProGPU.Vector/ProGPU.Vector.csproj
+  src/ProGPU.Text/ProGPU.Text.csproj
+  src/ProGPU.Fonts.Inter/ProGPU.Fonts.Inter.csproj
+  src/ProGPU.Fonts.Noto/ProGPU.Fonts.Noto.csproj
+  src/ProGPU.Scene/ProGPU.Scene.csproj
+  src/ProGPU.Scene.Native/ProGPU.Scene.Native.csproj
+  src/ProGPU.Layout/ProGPU.Layout.csproj
+  src/ProGPU.Virtualization/ProGPU.Virtualization.csproj
+  src/ProGPU.WinUI/ProGPU.WinUI.csproj
+  src/ProGPU.WinUI.Themes.Fluent/ProGPU.WinUI.Themes.Fluent.csproj
+  src/SkiaSharp/SkiaSharp.csproj
+  external/LibreWinForms/src/ProGPU.Drawing/System.Drawing.Common/System.Drawing.Common.csproj
+  external/LibreWPF/src/ProGPU.Wpf.Interop/ProGPU.Wpf.Interop.csproj
+)
+
+# Cross-desktop OpenDevelop uses the same managed closure as macOS, but its
+# native package closure also includes the two Linux slices. Keep a distinct
+# group so the macOS-only lane continues to reject Linux payloads.
+progpu_opendevelop_crossdesktop_package_ids=("${progpu_opendevelop_macos_package_ids[@]}")
+progpu_opendevelop_crossdesktop_package_projects=("${progpu_opendevelop_macos_package_projects[@]}")
+
 progpu_mobile_package_ids=(
   ProGPU.Android
   ProGPU.iOS

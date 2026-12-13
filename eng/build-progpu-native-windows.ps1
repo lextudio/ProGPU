@@ -47,7 +47,10 @@ switch ($Rid) {
     "win-arm64" {
         $CMakeArchitecture = "ARM64"
         $DevCmdArchitecture = "arm64"
-        $DevCmdHostArchitecture = "arm64"
+        # GitHub's Windows ARM64 lane runs on an x64 hosted runner.  It can
+        # cross-compile to ARM64, but cannot execute ARM64-hosted compiler
+        # tools, so initialize the x64 host toolchain explicitly.
+        $DevCmdHostArchitecture = "x64"
         $ToolComponent = "Microsoft.VisualStudio.Component.VC.Tools.ARM64"
         $LibraryMachine = "ARM64"
         $ClangTarget = "aarch64-pc-windows-msvc"
@@ -100,17 +103,76 @@ if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $RuntimeDir 'wgpu_na
     throw 'The native build runtime differs from the admitted producer.'
 }
 
-$VsWhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"
+$VsWhere = @(
+    (Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"),
+    'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+if (-not $VsWhere) {
+    throw "Visual Studio Installer's vswhere.exe was not found."
+}
 $VsInstall = (& $VsWhere -latest -products * -requires $ToolComponent -property installationPath | Select-Object -First 1)
 if (-not $VsInstall) {
     throw "Visual Studio C++ build tools were not found."
 }
-Import-Module (Join-Path $VsInstall "Common7/Tools/Microsoft.VisualStudio.DevShell.dll")
-Enter-VsDevShell -VsInstallPath $VsInstall -SkipAutomaticLocation -DevCmdArguments "-arch=$DevCmdArchitecture -host_arch=$DevCmdHostArchitecture" | Out-Null
+# Use Visual Studio's own batch entry point, rather than assuming the PowerShell
+# DevShell module has propagated every tool path into this process.  In
+# particular, the VS 2026 ARM64 cross environment on GitHub's x64 runner can
+# otherwise omit cl.exe from PATH.
+$VsDevCmd = Join-Path $VsInstall "Common7/Tools/VsDevCmd.bat"
+if (-not (Test-Path -LiteralPath $VsDevCmd)) {
+    throw "The selected Visual Studio installation has no VsDevCmd.bat: $VsDevCmd"
+}
+$VsEnvironment = & cmd.exe /d /s /c "call `"$VsDevCmd`" -no_logo -arch=$DevCmdArchitecture -host_arch=$DevCmdHostArchitecture >nul && set"
+if ($LASTEXITCODE -ne 0) {
+    throw "VsDevCmd.bat failed for the selected Visual Studio installation."
+}
+foreach ($Entry in $VsEnvironment) {
+    $Separator = $Entry.IndexOf('=')
+    if ($Separator -gt 0) {
+        [Environment]::SetEnvironmentVariable($Entry.Substring(0, $Separator), $Entry.Substring($Separator + 1), "Process")
+    }
+}
+
+# Resolve every C++ build and package-gate executable from the exact MSVC
+# toolset selected by VsDevCmd.  Multiple toolsets can coexist in one VS
+# install; choosing the first recursive result can otherwise pair an old cl.exe
+# with newer STL headers and fail during compilation.
+$VsToolsRoot = $env:VCToolsInstallDir
+if (-not $VsToolsRoot -or -not (Test-Path -LiteralPath $VsToolsRoot)) {
+    throw "VsDevCmd.bat did not select a usable VCToolsInstallDir."
+}
+$VsToolsRoot = $VsToolsRoot.TrimEnd('/', '\')
+if (-not $VsToolsRoot.StartsWith($VsInstall, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "VsDevCmd.bat selected a C++ toolset outside the selected Visual Studio installation: $VsToolsRoot"
+}
+function Resolve-VsTool([string] $ToolName, [switch] $RequireRequestedTarget) {
+    $Tool = Get-ChildItem -Path $VsToolsRoot -Filter $ToolName -File -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -like "*\bin\Host$DevCmdHostArchitecture\$DevCmdArchitecture\$ToolName" } |
+        Select-Object -First 1 -ExpandProperty FullName
+    if (-not $Tool -and -not $RequireRequestedTarget) {
+        # dumpbin/lib are host executables; VS 2026 does not always place a
+        # copy in the requested cross-target directory. Keep the lookup inside
+        # the vswhere-selected installation and the requested host architecture,
+        # but accept any target-directory copy.
+        $Tool = Get-ChildItem -Path $VsToolsRoot -Filter $ToolName -File -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -like "*\bin\Host$DevCmdHostArchitecture\*\$ToolName" } |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $Tool) {
+        throw "$ToolName was not found in the selected Visual Studio C++ tools."
+    }
+    return $Tool
+}
+
+$Cl = Resolve-VsTool "cl.exe" -RequireRequestedTarget
+$Link = Resolve-VsTool "link.exe" -RequireRequestedTarget
+$DumpBin = Resolve-VsTool "dumpbin.exe"
+$Lib = Resolve-VsTool "lib.exe"
+Write-Host "Selected Visual Studio C++ tools: cl=$Cl; link=$Link; lib=$Lib; dumpbin=$DumpBin"
 
 $DefFile = Join-Path $RuntimeDir "wgpu_native.def"
 $ImportLibrary = Join-Path $RuntimeDir "wgpu_native.lib"
-$Exports = & dumpbin.exe /nologo /exports $WgpuDll |
+$Exports = & $DumpBin /nologo /exports $WgpuDll |
     ForEach-Object {
         if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+([A-Za-z_][A-Za-z0-9_@?$]*)') {
             $Matches[1]
@@ -121,7 +183,7 @@ if (-not $Exports -or $Exports.Count -lt 100) {
     throw "Could not recover the wgpu-native export table."
 }
 [System.IO.File]::WriteAllLines($DefFile, @("LIBRARY wgpu_native", "EXPORTS") + $Exports)
-& lib.exe /nologo "/def:$DefFile" "/machine:$LibraryMachine" "/out:$ImportLibrary"
+& $Lib /nologo "/def:$DefFile" "/machine:$LibraryMachine" "/out:$ImportLibrary"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $ImportLibrary)) {
     throw "Failed to generate the pinned wgpu-native import library."
 }
@@ -140,7 +202,10 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $ImportLibrary)) {
             "-DCMAKE_CXX_COMPILER=clang-cl",
             "-DCMAKE_CXX_COMPILER_TARGET=$ClangTarget")
     } else {
-        @("-DCMAKE_CXX_COMPILER=cl")
+        @(
+            "-DCMAKE_CXX_COMPILER:FILEPATH=$Cl",
+            "-DCMAKE_LINKER:FILEPATH=$Link",
+            "-DCMAKE_AR:FILEPATH=$Lib")
     }
 } elseif ($Compiler -eq "ClangCL") {
     @("-T", "ClangCL")
@@ -255,14 +320,14 @@ $ExpectedNativeExports = Get-Content (Join-Path $RepoRoot "eng/progpu-native-exp
     Sort-Object -Unique
 foreach ($FontExportLibrary in @($NativeDll, $DawnDll, $Direct2DDll)) {
     if (Test-Path $FontExportLibrary) {
-        $FontExportRows = & dumpbin.exe /nologo /exports $FontExportLibrary
+        $FontExportRows = & $DumpBin /nologo /exports $FontExportLibrary
         if ($LASTEXITCODE -ne 0) { throw "Font export inspection failed: $FontExportLibrary" }
         if ($FontExportRows | Select-String -Pattern '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(?:(?:FT_|ft_)|\S*_progpu_edit\S*|progpu_edit_icu_data)') {
             throw "The native provider leaked private text dependency symbols: $FontExportLibrary"
         }
     }
 }
-$ActualNativeExports = & dumpbin.exe /nologo /exports $NativeDll |
+$ActualNativeExports = & $DumpBin /nologo /exports $NativeDll |
     ForEach-Object {
         if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(progpu_native_[A-Za-z0-9_]+)') {
             $Matches[1]
@@ -277,7 +342,7 @@ if ($ExportDifference) {
 $ExpectedDirect2DExports = Get-Content (Join-Path $RepoRoot "eng/progpu-native-direct2d-exports.txt") |
     Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
     Sort-Object -Unique
-$ActualDirect2DExports = & dumpbin.exe /nologo /exports $Direct2DDll |
+$ActualDirect2DExports = & $DumpBin /nologo /exports $Direct2DDll |
     ForEach-Object {
         if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(progpu_native_direct2d_[A-Za-z0-9_]+)') {
             $Matches[1]
@@ -296,7 +361,7 @@ if (-not $SkipExtendedIntegration) {
     $ExpectedDawnExports = Get-Content (Join-Path $RepoRoot "eng/progpu-native-dawn-exports.txt") |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
         Sort-Object -Unique
-    $ActualDawnExports = & dumpbin.exe /nologo /exports $DawnDll |
+    $ActualDawnExports = & $DumpBin /nologo /exports $DawnDll |
         ForEach-Object {
             if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(progpu_native_[A-Za-z0-9_]+)') {
                 $Matches[1]
@@ -308,7 +373,7 @@ if (-not $SkipExtendedIntegration) {
         $DawnExportDifference | Format-Table | Out-String | Write-Error
         throw "The ProGPU Dawn adapter exported-symbol surface changed."
     }
-    $DawnImports = & dumpbin.exe /nologo /imports $DawnDll
+    $DawnImports = & $DumpBin /nologo /imports $DawnDll
     if ($DawnImports | Select-String -Pattern '\bwgpu[A-Z]' -CaseSensitive) {
         throw "The ProGPU Dawn adapter imports WebGPU procedures directly."
     }
