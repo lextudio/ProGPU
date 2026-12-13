@@ -551,7 +551,9 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
 
         PathAtlas.PathInfo info = atlas.GetOrCreatePath(path, scale: 1f);
 
-        Assert.True(atlas.CapacityExceeded);
+        // No atlas size can hold it, so it is skipped instead of forcing a retry.
+        Assert.False(atlas.CapacityExceeded);
+        Assert.Equal(1L, atlas.OversizedPathSkipCount);
         Assert.Equal(0u, info.Width);
         Assert.Equal(0u, info.Height);
         Assert.Equal(Vector2.Zero, info.TexCoordMin);
@@ -1757,9 +1759,16 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
         Assert.Equal(1124u, initial[2].Width);
         Assert.Equal(0u, initial[3].Width);
 
-        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(atlas.ResetForRenderRetry);
-        Assert.Contains("8 live paths", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("2048x2048", exception.Message, StringComparison.Ordinal);
+        // The set cannot fit the 2048x2048 maximum, so recovery keeps the paths
+        // that fit and leaves the overflow without coverage instead of throwing.
+        atlas.ResetForRenderRetry();
+        PathAtlas.PathInfo[] retried = paths
+            .Select(path => atlas.GetOrCreatePath(path, scale: 1f))
+            .ToArray();
+        Assert.False(atlas.CapacityExceeded);
+        Assert.Equal(2048u, atlas.AtlasSize);
+        Assert.InRange(atlas.OverflowPathSkipCount, 1, paths.Length - 1);
+        Assert.Equal(paths.Length - atlas.OverflowPathSkipCount, retried.Count(static info => info.Width > 0));
     }
 
     [Fact]
@@ -1816,6 +1825,107 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
         Assert.True(pixels[(48 * 128 + 8) * 4] > 140, "The left border should remain visible.");
         Assert.True(pixels[(48 * 128 + 64) * 4 + 2] > 180, "The inner hole should preserve the blue background.");
         Assert.True(pixels[(88 * 128 + 64) * 4 + 2] > 180, "The zero-width bottom border should remain transparent.");
+    }
+
+    [Fact]
+    public void UniformRoundedPathFillUsesOneRoundedBoxQuad()
+    {
+        // A uniform-radius rounded rectangle path (a WPF Border background under
+        // a gradient border brush) must not be triangulated: the triangles'
+        // shared internal edges are decided from per-quad interpolated
+        // coordinates and dropped pixels on an A10X iPad.
+        using var window = new HeadlessWindow(
+            128,
+            64,
+            CompositorOptions.Default with { PathAtlasSize = 256 });
+        window.Content = new UniformRoundedPathVisual();
+
+        window.Render();
+
+        Assert.Equal(0, window.Compositor.PathAtlas.CachedPathCount);
+        Assert.DoesNotContain(
+            window.Compositor.VectorVertices,
+            vertex => MathF.Abs(vertex.ShapeType - 13f) < 0.01f);
+        Assert.Equal(
+            4,
+            window.Compositor.VectorVertices.Count(vertex => MathF.Abs(vertex.ShapeType - 2f) < 0.01f));
+
+        byte[] pixels = window.ReadPixels();
+        Assert.True(pixels[(32 * 128 + 64) * 4] > 200, "The rounded fill should cover its center.");
+        Assert.True(pixels[(4 * 128 + 4) * 4] < 60, "The rounded corner should leave the outer corner empty.");
+    }
+
+    [Fact]
+    public void TranslucentPartialRoundedFillOwnsEveryInteriorPixelOnce()
+    {
+        // Shape type 13 triangles decide their shared internal edges from the
+        // fragment position in a certified root pass, with the fill's transform
+        // stored once in gradient-stop records. A hole would show the black
+        // background; a pixel drawn by both neighbours would blend twice.
+        using var window = new HeadlessWindow(
+            128,
+            96,
+            CompositorOptions.Default with { PathAtlasSize = 256 });
+        window.Content = new TranslucentPartialRoundedPathVisual();
+
+        window.Render();
+
+        VectorVertex[] triangleVertices = window.Compositor.VectorVertices
+            .Where(vertex => MathF.Abs(vertex.ShapeType - 13f) < 0.01f)
+            .ToArray();
+        Assert.True(triangleVertices.Length >= 12, $"Expected a triangulated fill, found {triangleVertices.Length} vertices.");
+        Assert.Equal(0, window.Compositor.PathAtlas.CachedPathCount);
+        foreach (VectorVertex vertex in triangleVertices)
+        {
+            uint packed = (uint)MathF.Round(vertex.CornerRadius);
+            Assert.True(packed < 64u, $"Edge masks must pack into six bits, found {packed}.");
+            Assert.True(vertex.StrokeThickness >= 2f, "A direct fill must name its transform records.");
+            int start = (int)vertex.StrokeThickness - 2;
+            GpuGradientStop linear = window.Compositor.ActiveGradientStops[start];
+            GpuGradientStop offset = window.Compositor.ActiveGradientStops[start + 1];
+            Assert.Equal(new Vector4(1.37f, 0f, 0f, 1.37f), linear.Color);
+            Assert.Equal(new Vector2(3.3f, 2.7f), new Vector2(offset.Color.X, offset.Color.Y));
+        }
+
+        byte[] pixels = window.ReadPixels();
+        byte expected = pixels[(48 * 128 + 64) * 4];
+        Assert.InRange(expected, 120, 135);
+        for (int y = 12; y < 84; y++)
+        {
+            for (int x = 12; x < 116; x++)
+            {
+                // The rounded corners' quadrants (device centres about
+                // (30.7, 30.1) and (96.5, 63.0), radius 27.4) carry boundary
+                // antialiasing; the rest of the box is interior.
+                if ((x < 32 && y < 32) || (x > 95 && y > 62))
+                {
+                    continue;
+                }
+
+                byte value = pixels[(y * 128 + x) * 4];
+                Assert.True(
+                    Math.Abs(value - expected) <= 1,
+                    $"Interior pixel ({x},{y}) is {value}, expected {expected}: a seam or a double blend on an internal edge.");
+            }
+        }
+    }
+
+    [Fact]
+    public void StrokeJoinTrianglesUsePositionSpaceExactEdges()
+    {
+        using var window = new HeadlessWindow(
+            96,
+            96,
+            CompositorOptions.Default with { PathAtlasSize = 256 });
+        window.Content = new MiterJoinStrokeVisual();
+
+        window.Render();
+
+        VectorVertex[] triangleVertices = window.Compositor.VectorVertices
+            .Where(vertex => MathF.Abs(vertex.ShapeType - 13f) < 0.01f)
+            .ToArray();
+        Assert.NotEmpty(triangleVertices);
+        Assert.All(triangleVertices, vertex => Assert.Equal(1f, vertex.StrokeThickness));
     }
 
     [Fact]
@@ -2161,7 +2271,7 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
     }
 
     [Fact]
-    public void CompositorFailsExplicitlyWhenSingleArbitraryPathExceedsAtlas()
+    public void CompositorRendersWhenSingleArbitraryPathExceedsAtlas()
     {
         using var window = new HeadlessWindow(
             96,
@@ -2169,11 +2279,10 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
             CompositorOptions.Default with { PathAtlasSize = 64 });
         window.Content = new OversizedArbitraryPathVisual();
 
-        var exception = Assert.IsAssignableFrom<InvalidOperationException>(
-            Record.Exception(() => window.Render()));
-
-        Assert.Contains("PathAtlas", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("64x64", exception.Message, StringComparison.Ordinal);
+        // Atlas pressure must not terminate the frame: the oversized path is
+        // drawn without atlas coverage and the rest of the frame still renders.
+        Assert.Null(Record.Exception(() => window.Render()));
+        Assert.Null(Record.Exception(() => window.Render()));
     }
 
     [Fact]
@@ -9960,6 +10069,76 @@ fn mainImage(fragCoord: vec2<f32>) -> vec4<f32> {
                 SweepDirection.Clockwise));
             path.Figures.Add(figure);
             return path;
+        }
+    }
+
+    private sealed class UniformRoundedPathVisual : FrameworkElement
+    {
+        public override void OnRender(DrawingContext context)
+        {
+            context.DrawPath(
+                new SolidColorBrush(new Vector4(1f, 0f, 0f, 1f)),
+                null,
+                PrimitivePathGeometry.CreateRoundedRectangle(
+                    2f,
+                    2f,
+                    124f,
+                    60f,
+                    12f,
+                    12f));
+        }
+    }
+
+    private sealed class TranslucentPartialRoundedPathVisual : FrameworkElement
+    {
+        public override void OnRender(DrawingContext context)
+        {
+            context.DrawRectangle(
+                new SolidColorBrush(new Vector4(0f, 0f, 0f, 1f)),
+                null,
+                new Rect(0f, 0f, 128f, 96f));
+            // Rounded top-left and bottom-right corners only, so the contour is
+            // triangulated rather than drawn as one rounded box; the fractional
+            // scale and offset put the long internal diagonals across many
+            // pixel centres.
+            var figure = new PathFigure(new Vector2(20f, 0f), isClosed: true);
+            figure.Segments.Add(new LineSegment(new Vector2(88f, 0f)));
+            figure.Segments.Add(new LineSegment(new Vector2(88f, 44f)));
+            figure.Segments.Add(new ArcSegment(
+                new Vector2(68f, 64f),
+                new Vector2(20f),
+                rotationAngle: 0f,
+                isLargeArc: false,
+                SweepDirection.Clockwise));
+            figure.Segments.Add(new LineSegment(new Vector2(0f, 64f)));
+            figure.Segments.Add(new LineSegment(new Vector2(0f, 20f)));
+            figure.Segments.Add(new ArcSegment(
+                new Vector2(20f, 0f),
+                new Vector2(20f),
+                rotationAngle: 0f,
+                isLargeArc: false,
+                SweepDirection.Clockwise));
+            var path = new PathGeometry();
+            path.Figures.Add(figure);
+            context.DrawPath(
+                new SolidColorBrush(new Vector4(1f, 1f, 1f, 0.5f)),
+                null,
+                path,
+                Matrix4x4.CreateScale(1.37f) * Matrix4x4.CreateTranslation(3.3f, 2.7f, 0f));
+        }
+    }
+
+    private sealed class MiterJoinStrokeVisual : FrameworkElement
+    {
+        public override void OnRender(DrawingContext context)
+        {
+            var figure = new PathFigure(new Vector2(10f, 80f), isClosed: false);
+            figure.Segments.Add(new LineSegment(new Vector2(48f, 12f)));
+            figure.Segments.Add(new LineSegment(new Vector2(86f, 80f)));
+            var path = new PathGeometry();
+            path.Figures.Add(figure);
+            var pen = new Pen(new SolidColorBrush(Vector4.One), 8f) { LineJoin = PenLineJoin.Miter };
+            context.DrawPath(null, pen, path);
         }
     }
 

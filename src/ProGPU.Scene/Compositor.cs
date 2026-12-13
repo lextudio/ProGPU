@@ -459,6 +459,48 @@ public unsafe partial class Compositor : IDisposable
     private const float AliasedShapeTypeOffset = 1000f;
     private const float ArcSdfShapeType = 12f;
     private const float TriangleSdfShapeType = 13f;
+
+    // Shape type 13 packs both edge masks into CornerRadius (exterior in bits
+    // 0-2, owned internal in bits 3-5) and uses StrokeThickness to tell the
+    // shader where the triangle's points are in position space, so shared
+    // internal edges can be decided exactly from the fragment position:
+    // 0 = not known (interpolated fallback), 1 = the points already are
+    // position-space points, n >= 2 = local points mapped by the affine
+    // transform stored in gradient-stop records n - 2 and n - 1.
+    private const float TriangleSdfNoExactSource = 0f;
+    private const float TriangleSdfPositionSpaceSource = 1f;
+
+    private static float PackTriangleSdfEdgeMasks(uint exteriorEdgeMask, uint ownedInternalEdgeMask) =>
+        (exteriorEdgeMask & 7u) | ((ownedInternalEdgeMask & 7u) << 3);
+
+    /// <summary>
+    /// Stores a direct fill's local-to-position affine transform in two
+    /// gradient-stop records, so every triangle of the fill maps its shared
+    /// contour points through the same values. Returns the StrokeThickness code
+    /// of shape type 13, or <see cref="TriangleSdfNoExactSource"/> when the
+    /// records are full. O(1) time and two records per command.
+    /// </summary>
+    private float RegisterTriangleSdfTransform(Matrix4x4 transform)
+    {
+        if (!float.IsFinite(transform.M11) || !float.IsFinite(transform.M12) ||
+            !float.IsFinite(transform.M21) || !float.IsFinite(transform.M22) ||
+            !float.IsFinite(transform.M41) || !float.IsFinite(transform.M42) ||
+            _activeGradientStops.Count > MaxGradientStops - 2)
+        {
+            return TriangleSdfNoExactSource;
+        }
+
+        int start = _activeGradientStops.Count;
+        _activeGradientStops.Add(new GpuGradientStop
+        {
+            Color = new Vector4(transform.M11, transform.M12, transform.M21, transform.M22),
+        });
+        _activeGradientStops.Add(new GpuGradientStop
+        {
+            Color = new Vector4(transform.M41, transform.M42, 0f, 0f),
+        });
+        return start + 2f;
+    }
     private const float QuadrilateralSdfShapeType = 14f;
     private const float QuadrilateralStripSdfShapeType = 15f;
     private const float QuadrilateralStripStartSdfShapeType = 16f;
@@ -1566,6 +1608,7 @@ public unsafe partial class Compositor : IDisposable
     private readonly ComputeAccelerator _compute;
     private readonly Dictionary<Visual, EffectTextureSet> _effectTextures = new();
     private readonly Dictionary<Visual, int> _effectCacheKeys = new();
+    private readonly Dictionary<Visual, float> _effectRasterScales = new();
     private readonly Dictionary<Visual, WpfShaderEffectParams> _wpfShaderEffectDrawParams = new();
     private readonly HashSet<Visual> _elementsRenderingEffects = new();
     private readonly HashSet<Visual> _elementsRenderingLayers = new();
@@ -1703,6 +1746,20 @@ public unsafe partial class Compositor : IDisposable
     private static bool UsesLayerCache(Visual visual) =>
         visual.CacheAsLayer && (IsCacheAsLayerEnabled || visual.RequiresLayerCache);
 
+    private float _hostContentScale = 1f;
+
+    /// <summary>
+    /// A scale the host applies to the scene's content as a transform above it, in place of the display scale: a
+    /// mobile host that keeps the compositor at scale 1 and scales its root visual by the device scale. Layer caches
+    /// rasterise at the display scale, as WPF's BitmapCache does at the device DPI, so they use this scale as part of
+    /// it and keep device resolution. A transform the content itself applies still stretches the cache, as in WPF.
+    /// </summary>
+    public float HostContentScale
+    {
+        get => _hostContentScale;
+        set => _hostContentScale = float.IsFinite(value) && value > 0f ? value : 1f;
+    }
+
     private bool _suppressCachedClearType;
 
     internal static TextRenderingMode ResolveCachedTextRenderingMode(TextRenderingMode mode, bool suppressClearType) =>
@@ -1710,6 +1767,7 @@ public unsafe partial class Compositor : IDisposable
 
     public int VectorVertexCount => _vectorVerticesList.Count;
     public List<VectorVertex> VectorVertices => _vectorVerticesList;
+    internal IReadOnlyList<GpuGradientStop> ActiveGradientStops => _activeGradientStops;
     public List<uint> VectorIndices => _vectorIndicesList;
     public int CachedTextLayoutCount => _layoutCache.Count;
     public int CachedTextLayoutGlyphCount => _cachedTextLayoutGlyphCount;
@@ -3614,7 +3672,7 @@ DynamicBufferUploadComplete:
             View = _hasGpuTransformsInFrame ? _gpuTransformsCameraView : Matrix4x4.Identity,
             CanvasSize = new Vector2(renderWidth, renderHeight),
             DpiScale = _currentDpiScale,
-            Pad0 = GlyphCoverageFramePolicy.GetRootCertificate(
+            Pad0 = GlyphCoverageFramePolicy.GetRootPassCertificate(
                 width, height, renderWidth, renderHeight,
                 _currentDpiScale, Options.PrimarySampleCount, _hasGpuTransformsInFrame,
                 projection,
@@ -3735,6 +3793,7 @@ SceneStateUploadComplete:
                     ? _wavefrontColorTexture.ViewPtr
                     : targetView
                 : null,
+            // A multisampled target is always cleared and discarded, as its transient attachment requires (GetMsaaTextureUsage).
             LoadOp = PreserveTarget && Options.PrimarySampleCount <= 1 && !(wavefrontEnabled && _wavefrontColorTexture != null)
                 ? LoadOp.Load
                 : LoadOp.Clear,
@@ -4952,6 +5011,7 @@ SceneStateUploadComplete:
                         textures.Dispose();
                     }
                     _effectCacheKeys.Remove(fe);
+                    _effectRasterScales.Remove(fe);
                     _wpfShaderEffectDrawParams.Remove(fe);
                 }
             }
@@ -6593,7 +6653,7 @@ SceneStateUploadComplete:
             Visual visual = embeddedVisuals[visualIndex];
             if (visual is OwnedShaderEffectRecording ownedShader)
             {
-                PrepareOwnedShaderEffect(ownedShader);
+                PrepareOwnedShaderEffect(ownedShader, GetLastOwnedShaderRasterScale(ownedShader));
                 continue;
             }
             if (visual.Effect != null &&
@@ -7059,6 +7119,30 @@ SceneStateUploadComplete:
             return true;
         }
 
+        if (!hasInner && HasUniformCorners(outer))
+        {
+            // A single contour with one circular radius on every corner is the
+            // canonical rounded rectangle (a WPF Border background under an
+            // origin-dependent border brush). Evaluate it with the one-quad
+            // rounded-box SDF shader instead of the triangulation below: the
+            // triangles' shared internal edges are decided from coordinates
+            // each triangle interpolates over its own quad, and a GPU whose
+            // varying interpolation is coarser than Apple silicon's (an A10X
+            // iPad) leaves pixels on a long diagonal that neither triangle
+            // claims. The quad has no internal edge. O(1) time and space.
+            RenderCommand roundedCommand = command;
+            roundedCommand.Pen = null;
+            roundedCommand.Rect = new Rect(
+                outer.Left,
+                outer.Top,
+                outer.Width,
+                outer.Height);
+            roundedCommand.RadiusX = outer.CornerRadii.X;
+            roundedCommand.RadiusY = outer.CornerRadii.X;
+            CompileRoundedRectCommand(roundedCommand, transform);
+            return true;
+        }
+
         // Algorithm: recognize the typed line/arc topology of a partial-corner
         // rounded rectangle, sample each quarter arc to a bounded device-space
         // chord error, then emit a balanced convex triangulation or an
@@ -7092,6 +7176,7 @@ SceneStateUploadComplete:
         int currentVertexCount = vertexStart;
         int currentIndexCount = indexStart;
         float brushIndex = RegisterBrush(command.Brush);
+        float exactEdgeSource = RegisterTriangleSdfTransform(transform);
 
         if (hasInner)
         {
@@ -7115,6 +7200,7 @@ SceneStateUploadComplete:
                     exteriorEdgeMask: 1u,
                     ownedInternalEdgeMask: 4u,
                     transform,
+                    exactEdgeSource,
                     command.IsEdgeAliased);
                 AppendDirectFillTriangleVertices(
                     vertices,
@@ -7128,6 +7214,7 @@ SceneStateUploadComplete:
                     exteriorEdgeMask: 2u,
                     ownedInternalEdgeMask: 4u,
                     transform,
+                    exactEdgeSource,
                     command.IsEdgeAliased);
             }
         }
@@ -7143,6 +7230,7 @@ SceneStateUploadComplete:
                 ref currentIndexCount,
                 brushIndex,
                 transform,
+                exactEdgeSource,
                 command.IsEdgeAliased);
         }
 
@@ -7185,6 +7273,7 @@ SceneStateUploadComplete:
         ref int currentIndexCount,
         float brushIndex,
         Matrix4x4 transform,
+        float exactEdgeSource,
         bool isEdgeAliased)
     {
         if (endIndex - startIndex < 2)
@@ -7217,6 +7306,7 @@ SceneStateUploadComplete:
             exteriorEdgeMask,
             ownedInternalEdgeMask,
             transform,
+            exactEdgeSource,
             isEdgeAliased);
 
         AppendBalancedDirectFillTriangles(
@@ -7229,6 +7319,7 @@ SceneStateUploadComplete:
             ref currentIndexCount,
             brushIndex,
             transform,
+            exactEdgeSource,
             isEdgeAliased);
         AppendBalancedDirectFillTriangles(
             contourPoints,
@@ -7240,6 +7331,7 @@ SceneStateUploadComplete:
             ref currentIndexCount,
             brushIndex,
             transform,
+            exactEdgeSource,
             isEdgeAliased);
     }
 
@@ -7286,6 +7378,7 @@ SceneStateUploadComplete:
         uint exteriorEdgeMask,
         uint ownedInternalEdgeMask,
         Matrix4x4 transform,
+        float exactEdgeSource,
         bool isEdgeAliased)
     {
         Vector2 edge0 = p1 - p0;
@@ -7318,16 +7411,17 @@ SceneStateUploadComplete:
         Vector2 position3 = Vector2.Transform(new Vector2(min.X, max.Y), transform);
         var firstPoints = new Vector4(p0.X, p0.Y, p1.X, p1.Y);
         float shapeType = EncodeShapeType(isEdgeAliased, TriangleSdfShapeType);
+        float edgeMasks = PackTriangleSdfEdgeMasks(exteriorEdgeMask, ownedInternalEdgeMask);
         uint vertexIndex = (uint)currentVertexCount;
 
         vertices[currentVertexCount++] = new VectorVertex(
-            position0, firstPoints, new Vector2(min.X, min.Y), brushIndex, p2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            position0, firstPoints, new Vector2(min.X, min.Y), brushIndex, p2, edgeMasks, exactEdgeSource, shapeType);
         vertices[currentVertexCount++] = new VectorVertex(
-            position1, firstPoints, new Vector2(max.X, min.Y), brushIndex, p2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            position1, firstPoints, new Vector2(max.X, min.Y), brushIndex, p2, edgeMasks, exactEdgeSource, shapeType);
         vertices[currentVertexCount++] = new VectorVertex(
-            position2, firstPoints, new Vector2(max.X, max.Y), brushIndex, p2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            position2, firstPoints, new Vector2(max.X, max.Y), brushIndex, p2, edgeMasks, exactEdgeSource, shapeType);
         vertices[currentVertexCount++] = new VectorVertex(
-            position3, firstPoints, new Vector2(min.X, max.Y), brushIndex, p2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            position3, firstPoints, new Vector2(min.X, max.Y), brushIndex, p2, edgeMasks, exactEdgeSource, shapeType);
 
         indices[currentIndexCount++] = vertexIndex;
         indices[currentIndexCount++] = vertexIndex + 1;
@@ -7858,6 +7952,11 @@ SceneStateUploadComplete:
         if (contour.CornerRadii.W > 0f) roundedCornerCount++;
         return roundedCornerCount is > 0 and < 4;
     }
+
+    private static bool HasUniformCorners(DirectRoundedRectangleContour contour) =>
+        MathF.Abs(contour.CornerRadii.Y - contour.CornerRadii.X) <= 0.0001f &&
+        MathF.Abs(contour.CornerRadii.Z - contour.CornerRadii.X) <= 0.0001f &&
+        MathF.Abs(contour.CornerRadii.W - contour.CornerRadii.X) <= 0.0001f;
 
     private static bool HasAnyRoundedCorners(DirectRoundedRectangleContour contour) =>
         contour.CornerRadii.X > 0f ||
@@ -10977,16 +11076,17 @@ CompilePathStroke:
 
         var trianglePoints = new Vector4(triangle.P0.X, triangle.P0.Y, triangle.P1.X, triangle.P1.Y);
         var shapeType = EncodeShapeType(isEdgeAliased, TriangleSdfShapeType);
+        float edgeMasks = PackTriangleSdfEdgeMasks(exteriorEdgeMask, ownedInternalEdgeMask);
         var index = (uint)currentVertexCount;
 
         verticesSpan[currentVertexCount++] = new VectorVertex(
-            new Vector2(min.X, min.Y), trianglePoints, new Vector2(min.X, min.Y), penBrushIdx, triangle.P2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            new Vector2(min.X, min.Y), trianglePoints, new Vector2(min.X, min.Y), penBrushIdx, triangle.P2, edgeMasks, TriangleSdfPositionSpaceSource, shapeType);
         verticesSpan[currentVertexCount++] = new VectorVertex(
-            new Vector2(max.X, min.Y), trianglePoints, new Vector2(max.X, min.Y), penBrushIdx, triangle.P2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            new Vector2(max.X, min.Y), trianglePoints, new Vector2(max.X, min.Y), penBrushIdx, triangle.P2, edgeMasks, TriangleSdfPositionSpaceSource, shapeType);
         verticesSpan[currentVertexCount++] = new VectorVertex(
-            new Vector2(max.X, max.Y), trianglePoints, new Vector2(max.X, max.Y), penBrushIdx, triangle.P2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            new Vector2(max.X, max.Y), trianglePoints, new Vector2(max.X, max.Y), penBrushIdx, triangle.P2, edgeMasks, TriangleSdfPositionSpaceSource, shapeType);
         verticesSpan[currentVertexCount++] = new VectorVertex(
-            new Vector2(min.X, max.Y), trianglePoints, new Vector2(min.X, max.Y), penBrushIdx, triangle.P2, exteriorEdgeMask, ownedInternalEdgeMask, shapeType);
+            new Vector2(min.X, max.Y), trianglePoints, new Vector2(min.X, max.Y), penBrushIdx, triangle.P2, edgeMasks, TriangleSdfPositionSpaceSource, shapeType);
 
         indicesSpan[currentIndexCount++] = index;
         indicesSpan[currentIndexCount++] = index + 1;
@@ -15756,6 +15856,7 @@ CompilePathStroke:
                 effectTextureEnumerator.Current.Dispose();
             }
             _effectTextures.Clear();
+            _effectRasterScales.Clear();
 
             var allocatedLayerTextureEnumerator = _allocatedLayerTextures.GetEnumerator();
             while (allocatedLayerTextureEnumerator.MoveNext())
@@ -15918,6 +16019,20 @@ CompilePathStroke:
         GC.SuppressFinalize(this);
     }
 
+    // Dawn's TransientAttachment usage (webgpu.h WGPUTextureUsage_TransientAttachment). Silk.NET's enum predates it.
+    internal const TextureUsage DawnTransientAttachmentUsage = (TextureUsage)0x20;
+
+    /// <summary>
+    /// The multisampled color target is only cleared, drawn and resolved inside the primary pass (LoadOp.Clear,
+    /// StoreOp.Discard), so on Dawn it is a transient attachment: memoryless on Apple GPUs and lazily allocated on tiled
+    /// Vulkan GPUs, which saves a full-size 4x target per window (about 59 MB for a 2224x1668 iPad screen). Dawn ignores
+    /// the usage where the adapter cannot honour it. Other backends do not know the bit.
+    /// </summary>
+    internal static TextureUsage GetMsaaTextureUsage(WgpuBackendKind backendKind) =>
+        backendKind == WgpuBackendKind.DawnNative
+            ? TextureUsage.RenderAttachment | DawnTransientAttachmentUsage
+            : TextureUsage.RenderAttachment;
+
     private void CreateMsaaResources(uint width, uint height)
     {
         _msaaWidth = width > 0 ? width : 1;
@@ -15928,7 +16043,7 @@ CompilePathStroke:
         var desc = new TextureDescriptor
         {
             Label = (byte*)labelPtr,
-            Usage = TextureUsage.RenderAttachment,
+            Usage = GetMsaaTextureUsage(_context.BackendKind),
             Dimension = TextureDimension.Dimension2D,
             Size = new Extent3D { Width = _msaaWidth, Height = _msaaHeight, DepthOrArrayLayers = 1 },
             Format = RenderFormat,
@@ -17088,6 +17203,60 @@ CompilePathStroke:
         PrepareAndDrawEffect(fe, Matrix4x4.Identity, drawOnMain: false);
     }
 
+    // WPF renders an effect's input in the scale component of the visual's world transform and applies only the rest
+    // (rotation, skew) when it composites the result: "We apply the scale component here, and cache both components in
+    // the layer" (WpfGfx CDrawingContext::SetupEffectTransform). Capturing at the compositor DPI alone drew the input of
+    // a scaled visual at 1x and stretched it, so text under a shadow went soft wherever a host scales its root (the
+    // mobile surface host carries the device scale as a root transform). The capture keeps one scalar raster scale, so
+    // it takes the larger axis, never goes below the compositor DPI, and stays within the device's texture limits.
+    // The retained-picture pre-pass has no world transform; it reuses the scale of the visual's last draw so both
+    // passes agree on the capture and the texture is not rendered twice a frame.
+    private float ResolveEffectRasterWorldScale(
+        Visual fe,
+        Matrix4x4 parentTransform,
+        bool drawOnMain,
+        Rect contentBounds,
+        float paddingX,
+        float paddingY,
+        float dpiScale)
+    {
+        float scale;
+        if (drawOnMain)
+        {
+            scale = MeasureEffectRasterWorldScale(fe.GetLocalTransform() * parentTransform);
+            _effectRasterScales[fe] = scale;
+        }
+        else if (!_effectRasterScales.TryGetValue(fe, out scale))
+        {
+            scale = 1f;
+        }
+
+        if (scale > 1f && _context.TryGetCacheRasterLimits(out uint maximumWidth, out uint maximumHeight))
+        {
+            float width = (contentBounds.Width + 2f * MathF.Max(0f, paddingX)) * dpiScale;
+            float height = (contentBounds.Height + 2f * MathF.Max(0f, paddingY)) * dpiScale;
+            float limit = scale;
+            if (width > 0f) limit = MathF.Min(limit, (maximumWidth - 2u) / width);
+            if (height > 0f) limit = MathF.Min(limit, (maximumHeight - 2u) / height);
+            if (limit < scale)
+                scale = float.IsFinite(limit) ? MathF.Max(1f, MathF.Floor(limit * 8f) / 8f) : 1f;
+        }
+
+        return scale;
+    }
+
+    // The larger axis scale of a 2D affine transform, rounded up to an eighth (so an animated scale does not
+    // re-render the input for every tiny change, and common device scales such as 2.625 stay exact) and capped at 8.
+    internal static float MeasureEffectRasterWorldScale(Matrix4x4 transform)
+    {
+        float scaleX = MathF.Sqrt(transform.M11 * transform.M11 + transform.M12 * transform.M12);
+        float scaleY = MathF.Sqrt(transform.M21 * transform.M21 + transform.M22 * transform.M22);
+        float scale = MathF.Max(scaleX, scaleY);
+        if (!float.IsFinite(scale) || scale <= 1f)
+            return 1f;
+        return MathF.Min(MathF.Ceiling(scale * 8f - 0.001f) / 8f, 8f);
+    }
+
     private void PrepareAndDrawEffect(
         Visual fe,
         Matrix4x4 parentTransform,
@@ -17131,6 +17300,12 @@ CompilePathStroke:
         Rect contentBounds = fe.EffectContentBounds ??
             new Rect(Vector2.Zero, fe.Size);
         float dpiScale = _currentDpiScale > 0f ? _currentDpiScale : 1f;
+        // Render the input at the visual's world scale, as WPF does, so a phone's device scale in the root transform
+        // does not stretch a 1x capture. A WPF shader effect's capture keeps its target-aligned basis and gains the
+        // same factor below.
+        float worldScale = contentBounds.IsEmpty ? 1f : ResolveEffectRasterWorldScale(
+            fe, parentTransform, drawOnMain, contentBounds, paddingX, paddingY, dpiScale);
+        dpiScale *= worldScale;
         EffectCaptureFrame captureFrame;
         if (effect is WpfShaderEffect { SourceCapture: { } sourceCapture })
         {
@@ -17151,6 +17326,7 @@ CompilePathStroke:
                     _explicitRenderTargetViewport ?? RenderTargetViewport.Full(targetWidth, targetHeight),
                     targetWidth, targetHeight);
                 valid = EffectCaptureFrame.TryResolveSourcePixelsPerUnit(_currentProjection, viewport, out var pixelsPerUnit);
+                pixelsPerUnit *= worldScale;
                 captureFrame = default;
                 if (valid)
                     valid = EffectCaptureFrame.TryCreateSource(sourceCapture, fe.EffectSourceTranslation ?? Vector2.Zero,
@@ -17493,7 +17669,8 @@ CompilePathStroke:
             node.IsDirty = false;
             return false;
         }
-        float rasterScale = dpiScale * layerScale;
+        float rasterScale = ResolveLayerCacheRasterScale(
+            dpiScale, _offscreenRenderDepth == 0 ? _hostContentScale : 1f, layerScale, node.Size);
 
         uint logicalRenderWidth = (uint)MathF.Max(1f, MathF.Ceiling(node.Size.X));
         uint logicalRenderHeight = (uint)MathF.Max(1f, MathF.Ceiling(node.Size.Y));
@@ -17561,6 +17738,23 @@ CompilePathStroke:
             }
         }
         return node.LayerTexture != null;
+    }
+
+    // Inside an offscreen pass the display scale already carries the host scale, so only the main pass applies it.
+    // The host scale never lowers the raster below the display scale and stays within the cache texture limits.
+    private float ResolveLayerCacheRasterScale(float dpiScale, float hostScale, float layerScale, Vector2 size)
+    {
+        float rasterScale = dpiScale * layerScale;
+        if (hostScale <= 1f) return rasterScale;
+        float scaled = rasterScale * hostScale;
+        if (_context.TryGetCacheRasterLimits(out uint maximumWidth, out uint maximumHeight))
+        {
+            float limit = scaled;
+            if (size.X > 0f) limit = MathF.Min(limit, maximumWidth / size.X);
+            if (size.Y > 0f) limit = MathF.Min(limit, maximumHeight / size.Y);
+            scaled = float.IsFinite(limit) ? limit : rasterScale;
+        }
+        return MathF.Max(rasterScale, scaled);
     }
 
     private void AddDescendantVisualHitTestBounds(Visual visual, Matrix4x4 globalTransform)

@@ -1481,6 +1481,12 @@ public sealed class BlendModeEffect : EffectBase
 
 public sealed class WpfShaderEffect : EffectBase
 {
+    /// <summary>
+    /// A WPF ShaderEffect hit tests its source geometry: its default EffectMapping is the identity, and an adapter
+    /// that needs another mapping resolves input before it reaches the retained scene.
+    /// </summary>
+    public override bool PreservesSourceHitGeometry => true;
+
     private float _padding;
     private ShaderEffectSourceCapture? _sourceCapture;
     private string? _failedShaderKey;
