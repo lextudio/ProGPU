@@ -328,12 +328,20 @@ public sealed partial class SourceVisualHitTestTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void IdentityEffectsPreserveSourceInputAndNestedClips(bool shadow)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void IdentityEffectsPreserveSourceInputAndNestedClips(int kind)
     {
         // Paired with native scene 9816. Raster bounds deliberately exceed input.
-        EffectBase effect = shadow ? new DropShadowEffect() : new BlurEffect { BlurRadius = 9 };
+        // A WPF ShaderEffect (kind 2) hit tests its source through its default identity EffectMapping; it used to
+        // throw here, and with GPU hit testing on (the default) that failed every frame that drew one.
+        EffectBase effect = kind switch
+        {
+            0 => new BlurEffect { BlurRadius = 9 },
+            1 => new DropShadowEffect(),
+            _ => new WpfShaderEffect(new WpfShaderEffectParams()),
+        };
         var root = new SourceVisual();
         var outer = new SourceVisual { Effect = effect, Opacity = 0,
             ClipBounds = new Rect(15, 26, 10, 10), EffectContentBounds = new Rect(-100, -100, 300, 300) };

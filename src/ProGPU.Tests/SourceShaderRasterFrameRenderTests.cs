@@ -27,6 +27,51 @@ public sealed class SourceShaderRasterFrameRenderTests
         VerifyFrames(dawn.Context);
     }
 
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    [InlineData(3f)]
+    public unsafe void PassThroughShaderKeepsDevicePixelDetailUnderAScaledRoot(float scale)
+    {
+        using var window = new HeadlessWindow(64, 64);
+        var options = CompositorOptions.Default with { EnableGpuHitTesting = false, PrimarySampleCount = 1 };
+
+        byte[] Render(bool withEffect)
+        {
+            using var compositor = new Compositor(window.Context, TextureFormat.Rgba8Unorm, options);
+            compositor.ClearColor = new Vector4(0, 0, 0, 1);
+            using var target = new GpuTexture(window.Context, 64, 64, TextureFormat.Rgba8Unorm,
+                TextureUsage.RenderAttachment | TextureUsage.CopySrc, "Scaled shader effect target",
+                alphaMode: GpuTextureAlphaMode.Premultiplied);
+            var effect = new WpfShaderEffect(new WpfShaderEffectParams
+            {
+                ShaderKey = "source_raster_scaled_root",
+                SamplingMode = TextureSamplingMode.Nearest,
+                ShaderSource = "fn wpf_effect_main(uv: vec2<f32>, inputColor: vec4<f32>) -> vec4<f32> { return inputColor; }"
+            })
+            {
+                SourceCapture = new ShaderEffectSourceCapture(0, 0, 16, 16, 0, 0, 0, 0)
+            };
+            var visual = new DrawingVisual { Size = new Vector2(16), Effect = withEffect ? effect : null };
+            // Lines one device pixel wide: a capture at one pixel per unit cannot hold them.
+            var white = new SolidColorBrush(Vector4.One);
+            for (int i = 0; i < 4; ++i)
+                visual.Context.DrawRectangle(white, null, new Rect(2 + i * 2 / scale, 2, 1 / scale, 8));
+            // The device scale of a phone sits in the root transform, not in the compositor DPI.
+            var root = new ContainerVisual { Size = new Vector2(16), Transform = Matrix4x4.CreateScale(scale, scale, 1f) };
+            root.AddChild(visual);
+            compositor.RenderScene(root, 64, 64, 64, 64, RenderTargetViewport.Full(64, 64), 1, target.ViewPtr);
+            Assert.False(effect.IsFailed, effect.LastError);
+            return target.ReadPixels();
+        }
+
+        byte[] plain = Render(withEffect: false);
+        int lineStart = (int)(2 * scale), row = (int)(4 * scale) * 64;
+        Assert.Equal(255, plain[(row + lineStart) * 4]);
+        Assert.Equal(0, plain[(row + lineStart + 1) * 4]);
+        Assert.Equal(plain, Render(withEffect: true));
+    }
+
     private static unsafe void VerifyFrames(WgpuContext context)
     {
         var options = CompositorOptions.Default with { EnableGpuHitTesting = false, PrimarySampleCount = 1 };

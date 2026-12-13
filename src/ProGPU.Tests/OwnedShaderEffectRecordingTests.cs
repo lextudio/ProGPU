@@ -193,6 +193,46 @@ public sealed class OwnedShaderEffectRecordingTests
         Assert.Equal(1, contentOwner.DisposeCount);
     }
 
+    // A sampler's content is drawn through that sampler's own scale, so an effect inside it must size its samplers for it.
+    [Theory]
+    [InlineData(3f, 8, 4, 24u, 12u, 3f)]
+    [InlineData(1f, 8, 4, 8u, 4u, 1f)]
+    [InlineData(0.5f, 8, 4, 8u, 4u, 1f)]
+    [InlineData(3f, 2000, 4, 4000u, 8u, 2f)] // three times the width would exceed a sampler texture's limit
+    public unsafe void PreparationFrameHoldsTheScaleOfTheDraw(float scale, int width, int height,
+        uint pixelWidth, uint pixelHeight, float rasterScale)
+    {
+        using var window = new HeadlessWindow(64, 64);
+        using var compositor = new Compositor(window.Context, TextureFormat.Rgba8Unorm,
+            CompositorOptions.Default with { EnableGpuHitTesting = false, PrimarySampleCount = 1 });
+        using var target = new GpuTexture(window.Context, 64, 64, TextureFormat.Rgba8Unorm,
+            TextureUsage.RenderAttachment | TextureUsage.CopySrc, "Scaled owned shader target",
+            alphaMode: GpuTextureAlphaMode.Premultiplied);
+        using var content = RecordContent();
+        var recipe = new Preparation();
+        using var source = new OwnedShaderEffectSource(new(0, 0, width, height, 0, 0, 0, 0), Vector2.Zero, recipe);
+        var recorder = new GpuPictureRecorder();
+        recorder.BeginRecording(new Rect(0, 0, width, height)).DrawOwnedShaderEffect(content, source);
+        using var picture = recorder.EndRecording();
+        var root = new DrawingVisual { Size = new Vector2(64) };
+        root.Context.DrawPictureTransformed(picture, Matrix4x4.CreateScale(scale, scale, 1));
+        try
+        {
+            compositor.RenderScene(root, 64, 64, 64, 64, RenderTargetViewport.Full(64, 64), 1, target.ViewPtr);
+            ShaderEffectPreparationContext drawn = recipe.Targets[^1];
+            Assert.Equal((pixelWidth, pixelHeight), (drawn.CaptureFrame.PixelWidth, drawn.CaptureFrame.PixelHeight));
+            Assert.Equal(rasterScale, drawn.RasterScale);
+
+            // The next frame finds the target in its pre-pass and at its draw.
+            int prepared = recipe.Targets.Count;
+            root.Context.Clear();
+            root.Context.DrawPictureTransformed(picture, Matrix4x4.CreateScale(scale, scale, 1) * Matrix4x4.CreateTranslation(1, 0, 0));
+            compositor.RenderScene(root, 64, 64, 64, 64, RenderTargetViewport.Full(64, 64), 1, target.ViewPtr);
+            Assert.Equal(prepared, recipe.Targets.Count);
+        }
+        finally { root.Context.Clear(); }
+    }
+
     private static byte[] ExpectedSeparateTargets(bool includeNested)
     {
         // Independent literal physical rectangles: red main capture, blue

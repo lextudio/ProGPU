@@ -89,8 +89,10 @@ inline bool wpf_path_join_triangles_and_flags()
                                 if (vertex.color[0] != p0.x || vertex.color[1] != p0.y ||
                                     vertex.color[2] != p1.x || vertex.color[3] != p1.y ||
                                     vertex.shape_size[0] != p2.x || vertex.shape_size[1] != p2.y ||
-                                    vertex.corner_radius != static_cast<float>(exterior) ||
-                                    vertex.stroke_thickness != static_cast<float>(internal) ||
+                                    // Vector.wgsl type 13: exterior in bits 0-2, owned
+                                    // internal in bits 3-5, no exact-edge source.
+                                    vertex.corner_radius != static_cast<float>(exterior | (internal << 3U)) ||
+                                    vertex.stroke_thickness != 0.0F ||
                                     vertex.brush_index != 7 || vertex.shape_type != 1013) return false;
                             }
                         }

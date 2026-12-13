@@ -27,9 +27,13 @@ public sealed class StrokeJoinRenderTests
                 .Where(vertex => DecodeShapeType(vertex.ShapeType) == 13)
                 .ToArray();
             Assert.Equal(32, joinVertices.Length);
-            Assert.All(joinVertices, vertex => Assert.Equal(3f, vertex.CornerRadius));
-            Assert.Equal(16, joinVertices.Count(vertex => vertex.StrokeThickness == 4f));
-            Assert.Equal(16, joinVertices.Count(vertex => vertex.StrokeThickness == 0f));
+            // CornerRadius packs the exterior mask (bits 0-2) and the owned
+            // internal mask (bits 3-5); StrokeThickness 1 marks the points as
+            // position-space points for the exact shared-edge test.
+            Assert.All(joinVertices, vertex => Assert.Equal(3u, (uint)vertex.CornerRadius & 7u));
+            Assert.Equal(16, joinVertices.Count(vertex => ((uint)vertex.CornerRadius >> 3) == 4u));
+            Assert.Equal(16, joinVertices.Count(vertex => ((uint)vertex.CornerRadius >> 3) == 0u));
+            Assert.All(joinVertices, vertex => Assert.Equal(1f, vertex.StrokeThickness));
             var pixels = window.ReadPixels();
             AssertOpaqueRed(pixels, window.Width, 52, 8);
             AssertOpaqueRed(pixels, window.Width, 53, 9);
