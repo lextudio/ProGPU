@@ -1,0 +1,36 @@
+<Project>
+  <!--
+    The OpenType shaping engine is compiled into ProGPU.Text.Shaping, behind IShapingFontFace, so a
+    host can shape text without the renderer. Its sources stay in src/ProGPU.Text, where upstream
+    keeps them, to keep merges from upstream simple: ProGPU.Text.Shaping compiles the files below
+    and ProGPU.Text excludes them.
+  -->
+  <PropertyGroup>
+    <ProGpuShapingEngineSourceDirectory>$(MSBuildThisFileDirectory)../ProGPU.Text/</ProGpuShapingEngineSourceDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)ArabicFallbackData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)ArabicFallbackPlan.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)ArabicJoiningData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)CpuOpenTypeShaper.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)IndicShapingData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)IndicSyllableMachineData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)KhmerSyllableMachineData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)MyanmarSyllableMachineData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)OpenTypeScriptResolver.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)OpenTypeTextShaper.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)OriginalGraphemePolicy.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)PlainAsciiFastShaper.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UnicodeCombiningClassData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UnicodeDirectionalData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UnicodeGraphemeData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UnicodeJoiningFallbackData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UnicodeLineBreakData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UnicodeNormalizationPlan.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UnicodeScriptData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UnicodeShapingProperties.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UseShapingData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)UseSyllableMachineData.Generated.cs" />
+    <ProGpuShapingEngineSource Include="$(ProGpuShapingEngineSourceDirectory)VowelConstraintData.Generated.cs" />
+  </ItemGroup>
+</Project>

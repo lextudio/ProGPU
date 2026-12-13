@@ -48,6 +48,8 @@ public unsafe partial class GlyphAtlas : IDisposable
     private GpuTexture _colorAtlasTexture;
     private uint _atlasSize;
     private uint _colorAtlasSize;
+    private readonly uint _initialAtlasSize;
+    private readonly uint _initialColorAtlasSize;
     private readonly uint _maxAtlasSize;
     private readonly uint _maxColorAtlasSize;
 
@@ -619,6 +621,69 @@ public unsafe partial class GlyphAtlas : IDisposable
         Generation++;
     }
 
+    /// <summary>
+    /// Releases memory under pressure: clears every cached glyph (see <see cref="Clear"/>) and shrinks atlas textures
+    /// that grew back to their initial size. Glyphs are rasterized again when next drawn. Call it between frames.
+    /// </summary>
+    public void Trim()
+    {
+        if (_isDisposed) return;
+        Clear();
+        ShrinkToInitialSize(colorBitmap: false);
+        ShrinkToInitialSize(colorBitmap: true);
+    }
+
+    private void ShrinkToInitialSize(bool colorBitmap)
+    {
+        uint size = colorBitmap ? _initialColorAtlasSize : _initialAtlasSize;
+        if ((colorBitmap ? _colorAtlasSize : _atlasSize) <= size)
+            return;
+
+        bool resumeBatch = _batchEncoder != null;
+        if (resumeBatch)
+        {
+            FlushBatchEncoder();
+        }
+
+        GpuTexture oldTexture = colorBitmap ? _colorAtlasTexture : _atlasTexture;
+        var newTexture = new GpuTexture(
+            _context,
+            size,
+            size,
+            colorBitmap ? TextureFormat.Rgba8Unorm : TextureFormat.R8Unorm,
+            TextureUsage.TextureBinding | TextureUsage.CopySrc | TextureUsage.CopyDst |
+            TextureUsage.RenderAttachment,
+            colorBitmap ? "Dynamic Color Glyph Atlas" : "Dynamic Glyph Coverage Atlas");
+        try
+        {
+            newTexture.ClearRenderTarget();
+        }
+        catch
+        {
+            newTexture.Dispose();
+            throw;
+        }
+
+        if (colorBitmap)
+        {
+            _colorAtlasTexture = newTexture;
+            _colorAtlasSize = size;
+        }
+        else
+        {
+            _atlasTexture = newTexture;
+            _atlasSize = size;
+        }
+
+        oldTexture.Dispose();
+        RefreshNormalizedTextureCoordinates(colorBitmap, size);
+        TextureRevision++;
+        if (resumeBatch)
+        {
+            CreateBatchEncoder();
+        }
+    }
+
     public GlyphAtlas(WgpuContext context, uint atlasSize = 2048)
         : this(
             context,
@@ -712,8 +777,8 @@ public unsafe partial class GlyphAtlas : IDisposable
         _rasterizationPath = context.GlyphRasterizationPath;
         _maxAtlasSize = atlasSize;
         _maxColorAtlasSize = colorAtlasSize;
-        _atlasSize = initialAtlasSize;
-        _colorAtlasSize = initialColorAtlasSize;
+        _atlasSize = _initialAtlasSize = initialAtlasSize;
+        _colorAtlasSize = _initialColorAtlasSize = initialColorAtlasSize;
         
         // Monochrome coverage is sampled from one byte per texel. Compute writes a
         // packed storage buffer and the GPU copies it into this filterable texture.
