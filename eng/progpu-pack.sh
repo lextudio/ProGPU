@@ -87,6 +87,7 @@ for index in "${!selected_package_ids[@]}"; do
     -p:PackageVersion="${package_version}"
   )
   if [[ "${package_id}" == "ProGPU.Backend.Dx12" ||
+        "${package_id}" == "ProGPU.Backend.Dawn.Android" ||
         "${package_id}" == "ProGPU.Native.Sdk" ||
         "${package_id}" == "ProGPU.BinaryCompatibility" ]]; then
     pack_arguments+=(-p:IncludeSymbols=false)

@@ -158,8 +158,15 @@ one architecture cannot satisfy another architecture's provider check.
 
 Each root accepts `lib/{abi}/{filename}`, `runtimes/{rid}/native/{filename}`,
 or `{rid}/native/{filename}`, in that order. NuGet's native-engine root defaults
-to the package's `runtimes` directory; provider roots must be supplied by the
-consumer. Package presence does not establish GPU or device compatibility.
+to the package's `runtimes` directory. The Dawn root of NuGet consumers defaults to
+the libraries in `ProGPU.Backend.Dawn.Android`, on which `ProGPU.Android` depends; a
+root the application sets replaces them. wgpu-native is in no package. Package
+presence does not establish GPU or device compatibility.
+
+`ProGPU.Backend.Dawn.Android` packs the output of `eng/build-webgpu-dawn-android.sh all`
+from `artifacts/dawn-android`, and fails to pack without it. Those libraries are not in
+the package's `runtimes` directory, from which the Android SDK would add them beside the
+ones of an application that sets its own root.
 
 `PROGPUANDROID001` warns for each requested RID without either WebGPU provider.
 With `ProGpuRequireZeroCopyMedia=true`, `PROGPUANDROID002` instead rejects every

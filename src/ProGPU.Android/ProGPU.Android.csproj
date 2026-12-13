@@ -9,7 +9,9 @@
     <PublishTrimmed>true</PublishTrimmed>
     <ProGpuUseWindowsBaseShim>true</ProGpuUseWindowsBaseShim>
     <ProGpuWgpuNativeAndroidRoot Condition="'$(ProGpuWgpuNativeAndroidRoot)' == ''">$(MSBuildThisFileDirectory)../../artifacts/wgpu-native-android</ProGpuWgpuNativeAndroidRoot>
-    <ProGpuDawnAndroidRoot Condition="'$(ProGpuDawnAndroidRoot)' == ''">$(MSBuildThisFileDirectory)../../artifacts/dawn-android</ProGpuDawnAndroidRoot>
+    <!-- A source build embeds Dawn in the library for the applications beside it. The package
+         must not: it gets Dawn from ProGPU.Backend.Dawn.Android, which applications can replace. -->
+    <ProGpuDawnAndroidRoot Condition="'$(ProGpuDawnAndroidRoot)' == '' And '$(_IsPacking)' != 'true'">$(MSBuildThisFileDirectory)../../artifacts/dawn-android</ProGpuDawnAndroidRoot>
     <ProGpuNativeDawnAndroidRoot Condition="'$(ProGpuNativeDawnAndroidRoot)' == ''">$(MSBuildThisFileDirectory)../../artifacts/progpu-native/mobile/android</ProGpuNativeDawnAndroidRoot>
     <Description>Native Android SurfaceView host, input, storage, and WebGPU/Vulkan integration for ProGPU applications.</Description>
     <PackageTags>progpu;android;webgpu;vulkan;surfaceview;gpu;ui</PackageTags>
@@ -17,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ProGPU.Backend\ProGPU.Backend.csproj" />
     <ProjectReference Include="..\ProGPU.Backend.Dawn\ProGPU.Backend.Dawn.csproj" />
+    <ProjectReference Include="..\ProGPU.Backend.Dawn.Android\ProGPU.Backend.Dawn.Android.csproj" />
     <ProjectReference Include="..\ProGPU.Backend.Native\ProGPU.Backend.Native.csproj" />
     <ProjectReference Include="..\ProGPU.WinUI\ProGPU.WinUI.csproj" />
     <ProjectReference Include="..\ProGPU.WinRT\ProGPU.WinRT.csproj" />
