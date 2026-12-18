@@ -4,12 +4,16 @@
 #include "progpu_native_semantic_state.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <limits>
 #include <vector>
+
+extern "C" progpu_native_status progpu_native_geometry_stroke_query_packed(
+    const std::uint64_t* slots, std::uint32_t count);
 
 namespace {
 
@@ -2742,6 +2746,48 @@ void invalid_rectangles_fail_without_partial_append() {
     PROGPU_REQUIRE(vertices.empty());
 }
 
+template <typename T>
+std::uint64_t packed_slot(const T& value) {
+    std::uint64_t slot = 0;
+    std::memcpy(&slot, &value, sizeof(T));
+    return slot;
+}
+
+// A packed twin (progpu_native_packed_calls.cpp) reads pointers, integers and floats from 8-byte slots and must
+// give the answer of the export it wraps.
+void packed_stroke_query_matches_the_direct_export() {
+    progpu_native_path_segment line{};
+    line.p0 = {0.0F, 0.0F};
+    line.p1 = {10.0F, 0.0F};
+    const progpu_native_geometry_query_figure figure{{0.0F, 0.0F}, 0, 1, 0};
+    const std::uint8_t stroked = 1;
+    const progpu_native_geometry_query_pen pen{2, 10, 0, 0, 0, 0, 0};
+    const progpu_native_affine_2d world{2, 0, 0, 3, 7, 8};
+    const float tolerance = 0.01F;
+    const std::uint32_t one = 1, none = 0;
+    const float* no_dashes = nullptr;
+    const progpu_native_point inside{17.0F, 8.0F}, outside{17.0F, 40.0F};
+    std::uint32_t with_bounds = 0, containing = 0;
+    for (const progpu_native_point* point : {static_cast<const progpu_native_point*>(nullptr), &inside, &outside}) {
+        progpu_native_image_rect direct_bounds{}, packed_bounds{};
+        std::uint32_t direct_has = 7, direct_contains = 7, packed_has = 7, packed_contains = 7;
+        PROGPU_REQUIRE(progpu_native_geometry_stroke_query(&figure, one, &line, &stroked, one, &pen, no_dashes, none,
+            &world, point, tolerance, &direct_bounds, &direct_has, &direct_contains) == PROGPU_NATIVE_STATUS_SUCCESS);
+        const std::uint64_t slots[]{
+            packed_slot(&figure), packed_slot(one), packed_slot(&line), packed_slot(&stroked), packed_slot(one),
+            packed_slot(&pen), packed_slot(no_dashes), packed_slot(none), packed_slot(&world), packed_slot(point),
+            packed_slot(tolerance), packed_slot(&packed_bounds), packed_slot(&packed_has),
+            packed_slot(&packed_contains)};
+        PROGPU_REQUIRE(progpu_native_geometry_stroke_query_packed(slots, 14) == PROGPU_NATIVE_STATUS_SUCCESS);
+        PROGPU_REQUIRE(packed_has == direct_has && packed_contains == direct_contains);
+        PROGPU_REQUIRE(std::memcmp(&direct_bounds, &packed_bounds, sizeof(direct_bounds)) == 0);
+        with_bounds += packed_has;
+        containing += packed_contains;
+    }
+    // The three queries differ, so equal answers are not three equal failures.
+    PROGPU_REQUIRE(with_bounds == 1 && containing == 1);
+}
+
 } // namespace
 
 void scene_presentation_descriptor_is_transactional_and_versioned() {
@@ -2837,6 +2883,7 @@ int main() {
     splines_evaluate_adaptively_without_retained_graphs();
     invalid_geometry_flags_fail_without_partial_append();
     invalid_rectangles_fail_without_partial_append();
+    packed_stroke_query_matches_the_direct_export();
     std::cout << "ProGPU native CPU/ABI tests passed.\n";
     return 0;
 }

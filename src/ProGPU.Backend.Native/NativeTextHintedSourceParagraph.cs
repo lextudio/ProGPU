@@ -258,10 +258,44 @@ internal static unsafe partial class NativeMethods
 {
     [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_layout_hinted_source_paragraph")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus LayoutHintedSourceParagraph(nint context, NativeTextShapeRequest* shaping,
+    private static partial NativeRendererStatus LayoutHintedSourceParagraphDirect(nint context, NativeTextShapeRequest* shaping,
         NativeTextLayoutOptions* layout, NativeTextStyleRun* styles, uint styleCount, NativeTextStyleMetrics* metrics,
         NativeHintedParagraphDeviceStyle* devices, uint deviceCount, int* variations, uint variationCount,
         NativeHintedSourceOptions* options, NativeHintedSourceStyle* sourceStyles, uint sourceStyleCount, nint* paragraph, NativeTextParagraphResult* result);
+
+    [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_layout_hinted_source_paragraph_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus LayoutHintedSourceParagraphPacked(ulong* arguments, uint count);
+
+    // 15 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus LayoutHintedSourceParagraph(nint context, NativeTextShapeRequest* shaping,
+        NativeTextLayoutOptions* layout, NativeTextStyleRun* styles, uint styleCount, NativeTextStyleMetrics* metrics,
+        NativeHintedParagraphDeviceStyle* devices, uint deviceCount, int* variations, uint variationCount,
+        NativeHintedSourceOptions* options, NativeHintedSourceStyle* sourceStyles, uint sourceStyleCount, nint* paragraph, NativeTextParagraphResult* result)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return LayoutHintedSourceParagraphDirect(context, shaping, layout, styles, styleCount, metrics, devices, deviceCount, variations, variationCount, options, sourceStyles, sourceStyleCount, paragraph, result);
+        }
+
+        ulong* arguments = stackalloc ulong[15];
+        NativePackedCalls.Write(arguments + 0, &context);
+        arguments[1] = (nuint)shaping;
+        arguments[2] = (nuint)layout;
+        arguments[3] = (nuint)styles;
+        NativePackedCalls.Write(arguments + 4, &styleCount);
+        arguments[5] = (nuint)metrics;
+        arguments[6] = (nuint)devices;
+        NativePackedCalls.Write(arguments + 7, &deviceCount);
+        arguments[8] = (nuint)variations;
+        NativePackedCalls.Write(arguments + 9, &variationCount);
+        arguments[10] = (nuint)options;
+        arguments[11] = (nuint)sourceStyles;
+        NativePackedCalls.Write(arguments + 12, &sourceStyleCount);
+        arguments[13] = (nuint)paragraph;
+        arguments[14] = (nuint)result;
+        return LayoutHintedSourceParagraphPacked(arguments, 15);
+    }
     [LibraryImport(LibraryName, EntryPoint = "progpu_native_hinted_source_paragraph_borrow")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial NativeRendererStatus BorrowHintedSourceParagraph(nint paragraph, HintedSourceParagraphView* view);

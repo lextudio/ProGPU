@@ -113,18 +113,84 @@ internal static unsafe partial class NativeGeometryMethods
 {
     [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_geometry_stroke_query")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus StrokeQuery(NativeGeometryQueryFigure* figures, uint figureCount,
+    private static partial NativeRendererStatus StrokeQueryDirect(NativeGeometryQueryFigure* figures, uint figureCount,
         NativePathSegment* segments, byte* flags, uint segmentCount, NativeGeometryQueryPen* pen,
         float* dashes, uint dashCount, Matrix3x2* world, Vector2* point, float tolerance,
         NativeImageRect* bounds, uint* hasBounds, uint* contains);
+
+    [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_geometry_stroke_query_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus StrokeQueryPacked(ulong* arguments, uint count);
+
+    // 13 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus StrokeQuery(NativeGeometryQueryFigure* figures, uint figureCount,
+        NativePathSegment* segments, byte* flags, uint segmentCount, NativeGeometryQueryPen* pen,
+        float* dashes, uint dashCount, Matrix3x2* world, Vector2* point, float tolerance,
+        NativeImageRect* bounds, uint* hasBounds, uint* contains)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return StrokeQueryDirect(figures, figureCount, segments, flags, segmentCount, pen, dashes, dashCount, world, point, tolerance, bounds, hasBounds, contains);
+        }
+
+        ulong* arguments = stackalloc ulong[14];
+        arguments[0] = (nuint)figures;
+        NativePackedCalls.Write(arguments + 1, &figureCount);
+        arguments[2] = (nuint)segments;
+        arguments[3] = (nuint)flags;
+        NativePackedCalls.Write(arguments + 4, &segmentCount);
+        arguments[5] = (nuint)pen;
+        arguments[6] = (nuint)dashes;
+        NativePackedCalls.Write(arguments + 7, &dashCount);
+        arguments[8] = (nuint)world;
+        arguments[9] = (nuint)point;
+        NativePackedCalls.Write(arguments + 10, &tolerance);
+        arguments[11] = (nuint)bounds;
+        arguments[12] = (nuint)hasBounds;
+        arguments[13] = (nuint)contains;
+        return StrokeQueryPacked(arguments, 14);
+    }
 }
 
 internal static unsafe partial class NativeDawnGeometryMethods
 {
     [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_geometry_stroke_query")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus StrokeQuery(NativeGeometryQueryFigure* figures, uint figureCount,
+    private static partial NativeRendererStatus StrokeQueryDirect(NativeGeometryQueryFigure* figures, uint figureCount,
         NativePathSegment* segments, byte* flags, uint segmentCount, NativeGeometryQueryPen* pen,
         float* dashes, uint dashCount, Matrix3x2* world, Vector2* point, float tolerance,
         NativeImageRect* bounds, uint* hasBounds, uint* contains);
+
+    [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_geometry_stroke_query_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus StrokeQueryPacked(ulong* arguments, uint count);
+
+    // 13 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus StrokeQuery(NativeGeometryQueryFigure* figures, uint figureCount,
+        NativePathSegment* segments, byte* flags, uint segmentCount, NativeGeometryQueryPen* pen,
+        float* dashes, uint dashCount, Matrix3x2* world, Vector2* point, float tolerance,
+        NativeImageRect* bounds, uint* hasBounds, uint* contains)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return StrokeQueryDirect(figures, figureCount, segments, flags, segmentCount, pen, dashes, dashCount, world, point, tolerance, bounds, hasBounds, contains);
+        }
+
+        ulong* arguments = stackalloc ulong[14];
+        arguments[0] = (nuint)figures;
+        NativePackedCalls.Write(arguments + 1, &figureCount);
+        arguments[2] = (nuint)segments;
+        arguments[3] = (nuint)flags;
+        NativePackedCalls.Write(arguments + 4, &segmentCount);
+        arguments[5] = (nuint)pen;
+        arguments[6] = (nuint)dashes;
+        NativePackedCalls.Write(arguments + 7, &dashCount);
+        arguments[8] = (nuint)world;
+        arguments[9] = (nuint)point;
+        NativePackedCalls.Write(arguments + 10, &tolerance);
+        arguments[11] = (nuint)bounds;
+        arguments[12] = (nuint)hasBounds;
+        arguments[13] = (nuint)contains;
+        return StrokeQueryPacked(arguments, 14);
+    }
 }
