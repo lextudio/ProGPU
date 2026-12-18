@@ -97,16 +97,52 @@ internal static unsafe partial class NativeMethods
 {
     [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_get_floating_flow_paragraph_requirements")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus GetFloatingFlowParagraphRequirements(nint context,
+    private static partial NativeRendererStatus GetFloatingFlowParagraphRequirementsDirect(nint context,
         NativeTextShapeRequest* shaping, NativeTextLayoutOptions* layout, NativeTextStyleRun* styles,
         uint styleCount, NativeTextFlowOptions* flow, NativeTextStyleMetrics* metrics,
         NativeTextInlineObject* objects, uint objectCount, NativeTextFloatingOptions* options,
         NativeTextFloatingItem* events, uint eventCount, NativeTextExclusionRectangle* exclusions,
         uint exclusionCount, NativeTextParagraphRequirements* requirements);
 
+    [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_get_floating_flow_paragraph_requirements_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus GetFloatingFlowParagraphRequirementsPacked(ulong* arguments, uint count);
+
+    // 15 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus GetFloatingFlowParagraphRequirements(nint context,
+        NativeTextShapeRequest* shaping, NativeTextLayoutOptions* layout, NativeTextStyleRun* styles,
+        uint styleCount, NativeTextFlowOptions* flow, NativeTextStyleMetrics* metrics,
+        NativeTextInlineObject* objects, uint objectCount, NativeTextFloatingOptions* options,
+        NativeTextFloatingItem* events, uint eventCount, NativeTextExclusionRectangle* exclusions,
+        uint exclusionCount, NativeTextParagraphRequirements* requirements)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return GetFloatingFlowParagraphRequirementsDirect(context, shaping, layout, styles, styleCount, flow, metrics, objects, objectCount, options, events, eventCount, exclusions, exclusionCount, requirements);
+        }
+
+        ulong* arguments = stackalloc ulong[15];
+        NativePackedCalls.Write(arguments + 0, &context);
+        arguments[1] = (nuint)shaping;
+        arguments[2] = (nuint)layout;
+        arguments[3] = (nuint)styles;
+        NativePackedCalls.Write(arguments + 4, &styleCount);
+        arguments[5] = (nuint)flow;
+        arguments[6] = (nuint)metrics;
+        arguments[7] = (nuint)objects;
+        NativePackedCalls.Write(arguments + 8, &objectCount);
+        arguments[9] = (nuint)options;
+        arguments[10] = (nuint)events;
+        NativePackedCalls.Write(arguments + 11, &eventCount);
+        arguments[12] = (nuint)exclusions;
+        NativePackedCalls.Write(arguments + 13, &exclusionCount);
+        arguments[14] = (nuint)requirements;
+        return GetFloatingFlowParagraphRequirementsPacked(arguments, 15);
+    }
+
     [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_layout_floating_flow_paragraph")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus LayoutFloatingFlowParagraph(nint context,
+    private static partial NativeRendererStatus LayoutFloatingFlowParagraphDirect(nint context,
         NativeTextShapeRequest* shaping, NativeTextLayoutOptions* layout, NativeTextStyleRun* styles,
         uint styleCount, NativeTextFlowOptions* flow, NativeTextStyleMetrics* metrics,
         NativeTextInlineObject* objects, uint objectCount, NativeTextFloatingOptions* options,
@@ -116,4 +152,56 @@ internal static unsafe partial class NativeMethods
         uint fragmentCapacity, NativeTextFloatingPlacement* floats, uint floatCapacity,
         void* scratch, nuint scratchSize, NativeTextParagraphResult* result,
         NativeTextFloatingResult* floatingResult, uint wrapping);
+
+    [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_layout_floating_flow_paragraph_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus LayoutFloatingFlowParagraphPacked(ulong* arguments, uint count);
+
+    // 27 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus LayoutFloatingFlowParagraph(nint context,
+        NativeTextShapeRequest* shaping, NativeTextLayoutOptions* layout, NativeTextStyleRun* styles,
+        uint styleCount, NativeTextFlowOptions* flow, NativeTextStyleMetrics* metrics,
+        NativeTextInlineObject* objects, uint objectCount, NativeTextFloatingOptions* options,
+        NativeTextFloatingItem* events, uint eventCount, NativeTextExclusionRectangle* exclusions,
+        uint exclusionCount, NativePositionedTextGlyph* glyphs, uint glyphCapacity,
+        NativePositionedTextLine* lines, uint lineCapacity, NativeTextFragmentPlacement* fragments,
+        uint fragmentCapacity, NativeTextFloatingPlacement* floats, uint floatCapacity,
+        void* scratch, nuint scratchSize, NativeTextParagraphResult* result,
+        NativeTextFloatingResult* floatingResult, uint wrapping)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return LayoutFloatingFlowParagraphDirect(context, shaping, layout, styles, styleCount, flow, metrics, objects, objectCount, options, events, eventCount, exclusions, exclusionCount, glyphs, glyphCapacity, lines, lineCapacity, fragments, fragmentCapacity, floats, floatCapacity, scratch, scratchSize, result, floatingResult, wrapping);
+        }
+
+        ulong* arguments = stackalloc ulong[27];
+        NativePackedCalls.Write(arguments + 0, &context);
+        arguments[1] = (nuint)shaping;
+        arguments[2] = (nuint)layout;
+        arguments[3] = (nuint)styles;
+        NativePackedCalls.Write(arguments + 4, &styleCount);
+        arguments[5] = (nuint)flow;
+        arguments[6] = (nuint)metrics;
+        arguments[7] = (nuint)objects;
+        NativePackedCalls.Write(arguments + 8, &objectCount);
+        arguments[9] = (nuint)options;
+        arguments[10] = (nuint)events;
+        NativePackedCalls.Write(arguments + 11, &eventCount);
+        arguments[12] = (nuint)exclusions;
+        NativePackedCalls.Write(arguments + 13, &exclusionCount);
+        arguments[14] = (nuint)glyphs;
+        NativePackedCalls.Write(arguments + 15, &glyphCapacity);
+        arguments[16] = (nuint)lines;
+        NativePackedCalls.Write(arguments + 17, &lineCapacity);
+        arguments[18] = (nuint)fragments;
+        NativePackedCalls.Write(arguments + 19, &fragmentCapacity);
+        arguments[20] = (nuint)floats;
+        NativePackedCalls.Write(arguments + 21, &floatCapacity);
+        arguments[22] = (nuint)scratch;
+        NativePackedCalls.Write(arguments + 23, &scratchSize);
+        arguments[24] = (nuint)result;
+        arguments[25] = (nuint)floatingResult;
+        NativePackedCalls.Write(arguments + 26, &wrapping);
+        return LayoutFloatingFlowParagraphPacked(arguments, 27);
+    }
 }

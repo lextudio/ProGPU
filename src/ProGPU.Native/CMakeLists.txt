@@ -1240,6 +1240,7 @@ set(PROGPU_NATIVE_RENDERER_SOURCES
     src/Text/Interop/progpu_native_text_interaction_interop.cpp
     src/Text/Interop/progpu_native_document_flow_interop.cpp
     src/Text/Interop/progpu_native_edit_word_interop.cpp
+    src/Backend/progpu_native_packed_calls.cpp
     include/progpu_native.h
     include/progpu_native_mil.h)
 

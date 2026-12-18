@@ -351,18 +351,103 @@ internal static unsafe partial class NativeDocumentFlowMethods
 {
     [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_content_measurement")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus ArrangeWithContentMeasurement(NativeDocumentBlock* blocks, uint count, double width,
+    private static partial NativeRendererStatus ArrangeWithContentMeasurementDirect(NativeDocumentBlock* blocks, uint count, double width,
         NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
         NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
         NativeDocumentPositionedParagraph* paragraphs, uint paragraphCount, NativeDocumentLinePosition* localPositions, uint localCount,
         NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity, NativeDocumentFlowResult* result, double* contentWidth);
+
+    [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_content_measurement_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus ArrangeWithContentMeasurementPacked(ulong* arguments, uint count);
+
+    // 22 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus ArrangeWithContentMeasurement(NativeDocumentBlock* blocks, uint count, double width,
+        NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
+        NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
+        NativeDocumentPositionedParagraph* paragraphs, uint paragraphCount, NativeDocumentLinePosition* localPositions, uint localCount,
+        NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity, NativeDocumentFlowResult* result, double* contentWidth)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return ArrangeWithContentMeasurementDirect(blocks, count, width, lines, lineCount, objects, objectCount, rows, rowCount, columns, columnCount, cells, cellCount, paragraphs, paragraphCount, localPositions, localCount, boxes, capacity, positions, positionCapacity, result, contentWidth);
+        }
+
+        ulong* arguments = stackalloc ulong[23];
+        arguments[0] = (nuint)blocks;
+        NativePackedCalls.Write(arguments + 1, &count);
+        NativePackedCalls.Write(arguments + 2, &width);
+        arguments[3] = (nuint)lines;
+        NativePackedCalls.Write(arguments + 4, &lineCount);
+        arguments[5] = (nuint)objects;
+        NativePackedCalls.Write(arguments + 6, &objectCount);
+        arguments[7] = (nuint)rows;
+        NativePackedCalls.Write(arguments + 8, &rowCount);
+        arguments[9] = (nuint)columns;
+        NativePackedCalls.Write(arguments + 10, &columnCount);
+        arguments[11] = (nuint)cells;
+        NativePackedCalls.Write(arguments + 12, &cellCount);
+        arguments[13] = (nuint)paragraphs;
+        NativePackedCalls.Write(arguments + 14, &paragraphCount);
+        arguments[15] = (nuint)localPositions;
+        NativePackedCalls.Write(arguments + 16, &localCount);
+        arguments[17] = (nuint)boxes;
+        NativePackedCalls.Write(arguments + 18, &capacity);
+        arguments[19] = (nuint)positions;
+        NativePackedCalls.Write(arguments + 20, &positionCapacity);
+        arguments[21] = (nuint)result;
+        arguments[22] = (nuint)contentWidth;
+        return ArrangeWithContentMeasurementPacked(arguments, 23);
+    }
     [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_positioned_paragraphs")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus ArrangeWithPositionedParagraphs(NativeDocumentBlock* blocks, uint count, double width,
+    private static partial NativeRendererStatus ArrangeWithPositionedParagraphsDirect(NativeDocumentBlock* blocks, uint count, double width,
         NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
         NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
         NativeDocumentPositionedParagraph* paragraphs, uint paragraphCount, NativeDocumentLinePosition* localPositions, uint localCount,
         NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity, NativeDocumentFlowResult* result);
+
+    [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_positioned_paragraphs_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus ArrangeWithPositionedParagraphsPacked(ulong* arguments, uint count);
+
+    // 21 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus ArrangeWithPositionedParagraphs(NativeDocumentBlock* blocks, uint count, double width,
+        NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
+        NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
+        NativeDocumentPositionedParagraph* paragraphs, uint paragraphCount, NativeDocumentLinePosition* localPositions, uint localCount,
+        NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity, NativeDocumentFlowResult* result)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return ArrangeWithPositionedParagraphsDirect(blocks, count, width, lines, lineCount, objects, objectCount, rows, rowCount, columns, columnCount, cells, cellCount, paragraphs, paragraphCount, localPositions, localCount, boxes, capacity, positions, positionCapacity, result);
+        }
+
+        ulong* arguments = stackalloc ulong[22];
+        arguments[0] = (nuint)blocks;
+        NativePackedCalls.Write(arguments + 1, &count);
+        NativePackedCalls.Write(arguments + 2, &width);
+        arguments[3] = (nuint)lines;
+        NativePackedCalls.Write(arguments + 4, &lineCount);
+        arguments[5] = (nuint)objects;
+        NativePackedCalls.Write(arguments + 6, &objectCount);
+        arguments[7] = (nuint)rows;
+        NativePackedCalls.Write(arguments + 8, &rowCount);
+        arguments[9] = (nuint)columns;
+        NativePackedCalls.Write(arguments + 10, &columnCount);
+        arguments[11] = (nuint)cells;
+        NativePackedCalls.Write(arguments + 12, &cellCount);
+        arguments[13] = (nuint)paragraphs;
+        NativePackedCalls.Write(arguments + 14, &paragraphCount);
+        arguments[15] = (nuint)localPositions;
+        NativePackedCalls.Write(arguments + 16, &localCount);
+        arguments[17] = (nuint)boxes;
+        NativePackedCalls.Write(arguments + 18, &capacity);
+        arguments[19] = (nuint)positions;
+        NativePackedCalls.Write(arguments + 20, &positionCapacity);
+        arguments[21] = (nuint)result;
+        return ArrangeWithPositionedParagraphsPacked(arguments, 22);
+    }
     [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_document_place_anchors")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial NativeRendererStatus PlaceAnchors(NativeDocumentAnchorRequest* requests, uint count,
@@ -379,11 +464,49 @@ internal static unsafe partial class NativeDocumentFlowMethods
 
     [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_rows")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus ArrangeWithRows(NativeDocumentBlock* blocks, uint count, double width,
+    private static partial NativeRendererStatus ArrangeWithRowsDirect(NativeDocumentBlock* blocks, uint count, double width,
         NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
         NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
         NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity,
         NativeDocumentFlowResult* result);
+
+    [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_rows_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus ArrangeWithRowsPacked(ulong* arguments, uint count);
+
+    // 17 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus ArrangeWithRows(NativeDocumentBlock* blocks, uint count, double width,
+        NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
+        NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
+        NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity,
+        NativeDocumentFlowResult* result)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return ArrangeWithRowsDirect(blocks, count, width, lines, lineCount, objects, objectCount, rows, rowCount, columns, columnCount, cells, cellCount, boxes, capacity, positions, positionCapacity, result);
+        }
+
+        ulong* arguments = stackalloc ulong[18];
+        arguments[0] = (nuint)blocks;
+        NativePackedCalls.Write(arguments + 1, &count);
+        NativePackedCalls.Write(arguments + 2, &width);
+        arguments[3] = (nuint)lines;
+        NativePackedCalls.Write(arguments + 4, &lineCount);
+        arguments[5] = (nuint)objects;
+        NativePackedCalls.Write(arguments + 6, &objectCount);
+        arguments[7] = (nuint)rows;
+        NativePackedCalls.Write(arguments + 8, &rowCount);
+        arguments[9] = (nuint)columns;
+        NativePackedCalls.Write(arguments + 10, &columnCount);
+        arguments[11] = (nuint)cells;
+        NativePackedCalls.Write(arguments + 12, &cellCount);
+        arguments[13] = (nuint)boxes;
+        NativePackedCalls.Write(arguments + 14, &capacity);
+        arguments[15] = (nuint)positions;
+        NativePackedCalls.Write(arguments + 16, &positionCapacity);
+        arguments[17] = (nuint)result;
+        return ArrangeWithRowsPacked(arguments, 18);
+    }
 
     [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_objects")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -414,18 +537,103 @@ internal static unsafe partial class NativeDawnDocumentFlowMethods
 {
     [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_content_measurement")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus ArrangeWithContentMeasurement(NativeDocumentBlock* blocks, uint count, double width,
+    private static partial NativeRendererStatus ArrangeWithContentMeasurementDirect(NativeDocumentBlock* blocks, uint count, double width,
         NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
         NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
         NativeDocumentPositionedParagraph* paragraphs, uint paragraphCount, NativeDocumentLinePosition* localPositions, uint localCount,
         NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity, NativeDocumentFlowResult* result, double* contentWidth);
+
+    [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_content_measurement_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus ArrangeWithContentMeasurementPacked(ulong* arguments, uint count);
+
+    // 22 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus ArrangeWithContentMeasurement(NativeDocumentBlock* blocks, uint count, double width,
+        NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
+        NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
+        NativeDocumentPositionedParagraph* paragraphs, uint paragraphCount, NativeDocumentLinePosition* localPositions, uint localCount,
+        NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity, NativeDocumentFlowResult* result, double* contentWidth)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return ArrangeWithContentMeasurementDirect(blocks, count, width, lines, lineCount, objects, objectCount, rows, rowCount, columns, columnCount, cells, cellCount, paragraphs, paragraphCount, localPositions, localCount, boxes, capacity, positions, positionCapacity, result, contentWidth);
+        }
+
+        ulong* arguments = stackalloc ulong[23];
+        arguments[0] = (nuint)blocks;
+        NativePackedCalls.Write(arguments + 1, &count);
+        NativePackedCalls.Write(arguments + 2, &width);
+        arguments[3] = (nuint)lines;
+        NativePackedCalls.Write(arguments + 4, &lineCount);
+        arguments[5] = (nuint)objects;
+        NativePackedCalls.Write(arguments + 6, &objectCount);
+        arguments[7] = (nuint)rows;
+        NativePackedCalls.Write(arguments + 8, &rowCount);
+        arguments[9] = (nuint)columns;
+        NativePackedCalls.Write(arguments + 10, &columnCount);
+        arguments[11] = (nuint)cells;
+        NativePackedCalls.Write(arguments + 12, &cellCount);
+        arguments[13] = (nuint)paragraphs;
+        NativePackedCalls.Write(arguments + 14, &paragraphCount);
+        arguments[15] = (nuint)localPositions;
+        NativePackedCalls.Write(arguments + 16, &localCount);
+        arguments[17] = (nuint)boxes;
+        NativePackedCalls.Write(arguments + 18, &capacity);
+        arguments[19] = (nuint)positions;
+        NativePackedCalls.Write(arguments + 20, &positionCapacity);
+        arguments[21] = (nuint)result;
+        arguments[22] = (nuint)contentWidth;
+        return ArrangeWithContentMeasurementPacked(arguments, 23);
+    }
     [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_positioned_paragraphs")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus ArrangeWithPositionedParagraphs(NativeDocumentBlock* blocks, uint count, double width,
+    private static partial NativeRendererStatus ArrangeWithPositionedParagraphsDirect(NativeDocumentBlock* blocks, uint count, double width,
         NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
         NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
         NativeDocumentPositionedParagraph* paragraphs, uint paragraphCount, NativeDocumentLinePosition* localPositions, uint localCount,
         NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity, NativeDocumentFlowResult* result);
+
+    [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_positioned_paragraphs_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus ArrangeWithPositionedParagraphsPacked(ulong* arguments, uint count);
+
+    // 21 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus ArrangeWithPositionedParagraphs(NativeDocumentBlock* blocks, uint count, double width,
+        NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
+        NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
+        NativeDocumentPositionedParagraph* paragraphs, uint paragraphCount, NativeDocumentLinePosition* localPositions, uint localCount,
+        NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity, NativeDocumentFlowResult* result)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return ArrangeWithPositionedParagraphsDirect(blocks, count, width, lines, lineCount, objects, objectCount, rows, rowCount, columns, columnCount, cells, cellCount, paragraphs, paragraphCount, localPositions, localCount, boxes, capacity, positions, positionCapacity, result);
+        }
+
+        ulong* arguments = stackalloc ulong[22];
+        arguments[0] = (nuint)blocks;
+        NativePackedCalls.Write(arguments + 1, &count);
+        NativePackedCalls.Write(arguments + 2, &width);
+        arguments[3] = (nuint)lines;
+        NativePackedCalls.Write(arguments + 4, &lineCount);
+        arguments[5] = (nuint)objects;
+        NativePackedCalls.Write(arguments + 6, &objectCount);
+        arguments[7] = (nuint)rows;
+        NativePackedCalls.Write(arguments + 8, &rowCount);
+        arguments[9] = (nuint)columns;
+        NativePackedCalls.Write(arguments + 10, &columnCount);
+        arguments[11] = (nuint)cells;
+        NativePackedCalls.Write(arguments + 12, &cellCount);
+        arguments[13] = (nuint)paragraphs;
+        NativePackedCalls.Write(arguments + 14, &paragraphCount);
+        arguments[15] = (nuint)localPositions;
+        NativePackedCalls.Write(arguments + 16, &localCount);
+        arguments[17] = (nuint)boxes;
+        NativePackedCalls.Write(arguments + 18, &capacity);
+        arguments[19] = (nuint)positions;
+        NativePackedCalls.Write(arguments + 20, &positionCapacity);
+        arguments[21] = (nuint)result;
+        return ArrangeWithPositionedParagraphsPacked(arguments, 22);
+    }
     [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_document_place_anchors")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial NativeRendererStatus PlaceAnchors(NativeDocumentAnchorRequest* requests, uint count,
@@ -442,11 +650,49 @@ internal static unsafe partial class NativeDawnDocumentFlowMethods
 
     [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_rows")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeRendererStatus ArrangeWithRows(NativeDocumentBlock* blocks, uint count, double width,
+    private static partial NativeRendererStatus ArrangeWithRowsDirect(NativeDocumentBlock* blocks, uint count, double width,
         NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
         NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
         NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity,
         NativeDocumentFlowResult* result);
+
+    [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_rows_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeRendererStatus ArrangeWithRowsPacked(ulong* arguments, uint count);
+
+    // 17 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeRendererStatus ArrangeWithRows(NativeDocumentBlock* blocks, uint count, double width,
+        NativeDocumentLine* lines, uint lineCount, NativeDocumentObject* objects, uint objectCount,
+        NativeDocumentRow* rows, uint rowCount, double* columns, uint columnCount, NativeDocumentCell* cells, uint cellCount,
+        NativeDocumentBox* boxes, uint capacity, NativeDocumentLinePosition* positions, uint positionCapacity,
+        NativeDocumentFlowResult* result)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return ArrangeWithRowsDirect(blocks, count, width, lines, lineCount, objects, objectCount, rows, rowCount, columns, columnCount, cells, cellCount, boxes, capacity, positions, positionCapacity, result);
+        }
+
+        ulong* arguments = stackalloc ulong[18];
+        arguments[0] = (nuint)blocks;
+        NativePackedCalls.Write(arguments + 1, &count);
+        NativePackedCalls.Write(arguments + 2, &width);
+        arguments[3] = (nuint)lines;
+        NativePackedCalls.Write(arguments + 4, &lineCount);
+        arguments[5] = (nuint)objects;
+        NativePackedCalls.Write(arguments + 6, &objectCount);
+        arguments[7] = (nuint)rows;
+        NativePackedCalls.Write(arguments + 8, &rowCount);
+        arguments[9] = (nuint)columns;
+        NativePackedCalls.Write(arguments + 10, &columnCount);
+        arguments[11] = (nuint)cells;
+        NativePackedCalls.Write(arguments + 12, &cellCount);
+        arguments[13] = (nuint)boxes;
+        NativePackedCalls.Write(arguments + 14, &capacity);
+        arguments[15] = (nuint)positions;
+        NativePackedCalls.Write(arguments + 16, &positionCapacity);
+        arguments[17] = (nuint)result;
+        return ArrangeWithRowsPacked(arguments, 18);
+    }
 
     [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_document_arrange_with_objects")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

@@ -277,7 +277,7 @@ internal static unsafe partial class NativeMilMethods
 
     [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_mil_channel_set_viewport3d_scene_materials")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeMilStatus SetViewport3DSceneMaterials(
+    private static partial NativeMilStatus SetViewport3DSceneMaterialsDirect(
         nint channel,
         uint handle,
         NativeSceneCamera3D* camera,
@@ -294,6 +294,54 @@ internal static unsafe partial class NativeMilMethods
         nuint materialCount,
         NativeSceneGradientStop* gradientStops,
         nuint gradientStopCount);
+
+    [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_mil_channel_set_viewport3d_scene_materials_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeMilStatus SetViewport3DSceneMaterialsPacked(ulong* arguments, uint count);
+
+    // 16 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeMilStatus SetViewport3DSceneMaterials(
+        nint channel,
+        uint handle,
+        NativeSceneCamera3D* camera,
+        NativeImageRect viewport,
+        NativeSceneMesh3D* meshes,
+        nuint meshCount,
+        NativeSceneMesh3DVertex* vertices,
+        nuint vertexCount,
+        uint* indices,
+        nuint indexCount,
+        NativeSceneLight3D* lights,
+        nuint lightCount,
+        NativeSceneBrush* materials,
+        nuint materialCount,
+        NativeSceneGradientStop* gradientStops,
+        nuint gradientStopCount)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return SetViewport3DSceneMaterialsDirect(channel, handle, camera, viewport, meshes, meshCount, vertices, vertexCount, indices, indexCount, lights, lightCount, materials, materialCount, gradientStops, gradientStopCount);
+        }
+
+        ulong* arguments = stackalloc ulong[16];
+        NativePackedCalls.Write(arguments + 0, &channel);
+        NativePackedCalls.Write(arguments + 1, &handle);
+        arguments[2] = (nuint)camera;
+        NativePackedCalls.Write(arguments + 3, &viewport);
+        arguments[4] = (nuint)meshes;
+        NativePackedCalls.Write(arguments + 5, &meshCount);
+        arguments[6] = (nuint)vertices;
+        NativePackedCalls.Write(arguments + 7, &vertexCount);
+        arguments[8] = (nuint)indices;
+        NativePackedCalls.Write(arguments + 9, &indexCount);
+        arguments[10] = (nuint)lights;
+        NativePackedCalls.Write(arguments + 11, &lightCount);
+        arguments[12] = (nuint)materials;
+        NativePackedCalls.Write(arguments + 13, &materialCount);
+        arguments[14] = (nuint)gradientStops;
+        NativePackedCalls.Write(arguments + 15, &gradientStopCount);
+        return SetViewport3DSceneMaterialsPacked(arguments, 16);
+    }
 
     [LibraryImport(NativeMethods.LibraryName, EntryPoint = "progpu_native_mil_channel_set_glyph_run_font_sfnt")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -550,7 +598,7 @@ internal static unsafe partial class NativeMilDawnMethods
 
     [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_mil_channel_set_viewport3d_scene_materials")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial NativeMilStatus SetViewport3DSceneMaterials(
+    private static partial NativeMilStatus SetViewport3DSceneMaterialsDirect(
         nint channel,
         uint handle,
         NativeSceneCamera3D* camera,
@@ -567,6 +615,54 @@ internal static unsafe partial class NativeMilDawnMethods
         nuint materialCount,
         NativeSceneGradientStop* gradientStops,
         nuint gradientStopCount);
+
+    [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_mil_channel_set_viewport3d_scene_materials_packed")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial NativeMilStatus SetViewport3DSceneMaterialsPacked(ulong* arguments, uint count);
+
+    // 16 integer-class arguments: more than the browser interpreter passes directly (see NativePackedCalls).
+    internal static NativeMilStatus SetViewport3DSceneMaterials(
+        nint channel,
+        uint handle,
+        NativeSceneCamera3D* camera,
+        NativeImageRect viewport,
+        NativeSceneMesh3D* meshes,
+        nuint meshCount,
+        NativeSceneMesh3DVertex* vertices,
+        nuint vertexCount,
+        uint* indices,
+        nuint indexCount,
+        NativeSceneLight3D* lights,
+        nuint lightCount,
+        NativeSceneBrush* materials,
+        nuint materialCount,
+        NativeSceneGradientStop* gradientStops,
+        nuint gradientStopCount)
+    {
+        if (!NativePackedCalls.Required)
+        {
+            return SetViewport3DSceneMaterialsDirect(channel, handle, camera, viewport, meshes, meshCount, vertices, vertexCount, indices, indexCount, lights, lightCount, materials, materialCount, gradientStops, gradientStopCount);
+        }
+
+        ulong* arguments = stackalloc ulong[16];
+        NativePackedCalls.Write(arguments + 0, &channel);
+        NativePackedCalls.Write(arguments + 1, &handle);
+        arguments[2] = (nuint)camera;
+        NativePackedCalls.Write(arguments + 3, &viewport);
+        arguments[4] = (nuint)meshes;
+        NativePackedCalls.Write(arguments + 5, &meshCount);
+        arguments[6] = (nuint)vertices;
+        NativePackedCalls.Write(arguments + 7, &vertexCount);
+        arguments[8] = (nuint)indices;
+        NativePackedCalls.Write(arguments + 9, &indexCount);
+        arguments[10] = (nuint)lights;
+        NativePackedCalls.Write(arguments + 11, &lightCount);
+        arguments[12] = (nuint)materials;
+        NativePackedCalls.Write(arguments + 13, &materialCount);
+        arguments[14] = (nuint)gradientStops;
+        NativePackedCalls.Write(arguments + 15, &gradientStopCount);
+        return SetViewport3DSceneMaterialsPacked(arguments, 16);
+    }
 
     [LibraryImport(NativeDawnMethods.LibraryName, EntryPoint = "progpu_native_mil_channel_set_glyph_run_font_sfnt")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
