@@ -185,6 +185,48 @@ public sealed class LayerRenderTests
     }
 
     [Fact]
+    public void IncrementalPagesDropPagesOfVisualsTheLastCompileDidNotReach()
+    {
+        var options = CompositorOptions.Default with
+        {
+            EnableGpuHitTesting = false,
+            PrimarySampleCount = 1
+        };
+        using var window = new HeadlessWindow(64, 64, options);
+        var kept = new OwnedPageVisual(
+            new Vector4(1f, 0f, 0f, 1f),
+            new Vector2(4f, 4f));
+        var removed = new OwnedPageVisual(
+            new Vector4(0f, 1f, 0f, 1f),
+            new Vector2(36f, 4f));
+        var host = new IncrementalPageHost(kept, removed);
+        window.Content = host;
+
+        try
+        {
+            window.Render();
+            Assert.Equal(2, window.Compositor.Metrics.IncrementalScenePageCount);
+
+            // The removed visual's page was still used by the previous full compile.
+            host.RemoveChild(removed);
+            kept.Invalidate();
+            window.Render();
+            Assert.Equal(2, window.Compositor.Metrics.IncrementalScenePageCount);
+
+            // Now the previous full compile did not reach it: only the kept visual's page stays.
+            kept.Invalidate();
+            window.Render();
+            Assert.Equal(1, window.Compositor.Metrics.IncrementalScenePageCount);
+            byte[] pixels = window.ReadPixels();
+            AssertRed(ReadPixel(pixels, window.Width, 12, 12));
+        }
+        finally
+        {
+            window.Content = null;
+        }
+    }
+
+    [Fact]
     public void IncrementalPagesMergeCompatibleRetainedTextureDraws()
     {
         var options = CompositorOptions.Default with
