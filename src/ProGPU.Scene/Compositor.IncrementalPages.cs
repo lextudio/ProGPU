@@ -20,6 +20,7 @@ public unsafe partial class Compositor
     private readonly Dictionary<Visual, IncrementalScenePageBackoff>
         _incrementalScenePageVolatilityBackoffs = new();
     private ulong _incrementalScenePageAdmissionRetryFrame;
+    private ulong _lastIncrementalScenePageCompileFrame;
     private int _incrementalScenePageHits;
     private int _incrementalScenePageMisses;
     private int _incrementalScenePageCompilations;
@@ -1295,6 +1296,64 @@ public unsafe partial class Compositor
 
         keys.Clear();
         _incrementalScenePageKeysByVisual.Remove(visual);
+    }
+
+    /// <summary>
+    /// Called when a full scene compile starts. Drops the pages of visuals none of whose pages the
+    /// previous full compile replayed or captured, and the per-visual admission state of visuals
+    /// that left the tree.
+    /// A host that replaces retained visuals instead of mutating them (LibreWPF re-records a
+    /// changed branch into new visuals) would otherwise fill the bounded cache with pages of
+    /// detached visuals, keep those visuals alive, and hit the saturation reset.
+    /// </summary>
+    private void BeginIncrementalScenePageCompile()
+    {
+        ulong previousCompileFrame = _lastIncrementalScenePageCompileFrame;
+        _lastIncrementalScenePageCompileFrame = _frameNumber;
+        if (_incrementalScenePageKeysByVisual.Count != 0)
+        {
+            // Judge visuals, not pages: a visual alternating between placement or presentation
+            // variants keeps every variant while any of them was used.
+            foreach (var entry in _incrementalScenePageKeysByVisual)
+            {
+                if (!WasAnyIncrementalScenePageUsedSince(entry.Key, entry.Value, previousCompileFrame))
+                    RemoveIncrementalScenePages(entry.Key);
+            }
+        }
+
+        RemoveDetachedVisuals(_incrementalScenePageRejectedContentVersions);
+        RemoveDetachedVisuals(_incrementalScenePageVolatilityBackoffs);
+    }
+
+    private bool WasAnyIncrementalScenePageUsedSince(
+        Visual visual,
+        List<IncrementalScenePageKey> keys,
+        ulong frame)
+    {
+        foreach (IncrementalScenePageKey key in keys)
+        {
+            if (_incrementalScenePages.TryGetValue(
+                    new IncrementalScenePageLookup(visual, key),
+                    out IncrementalScenePage? page) &&
+                page.LastUsedFrame >= frame)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void RemoveDetachedVisuals<TValue>(Dictionary<Visual, TValue> entries)
+    {
+        if (entries.Count == 0)
+            return;
+
+        foreach (Visual visual in entries.Keys)
+        {
+            if (visual.Parent == null)
+                entries.Remove(visual);
+        }
     }
 
     private void ClearIncrementalScenePages()

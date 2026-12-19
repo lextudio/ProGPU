@@ -3441,6 +3441,7 @@ public unsafe partial class Compositor : IDisposable
             _compiledSceneContainsDrawingVisual = false;
             _embeddedVisualsInFrame.Clear();
             _embeddedVisualsBeingCompiled.Clear();
+            BeginIncrementalScenePageCompile();
         }
 
         // 2. Clear CPU collection batch lists and active brushes
