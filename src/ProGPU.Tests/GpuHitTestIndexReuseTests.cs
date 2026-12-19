@@ -85,6 +85,54 @@ public sealed class GpuHitTestIndexReuseTests
         Assert.False(builder.Describes(index));
     }
 
+    private static RenderCommand Rectangle(float x) => new()
+    {
+        Type = RenderCommandType.DrawRect,
+        HitTestId = 9,
+        Rect = new Rect(x, 0f, 5f, 5f),
+        Brush = White
+    };
+
+    private static void Add(GpuRenderCommandHitTestCacheBuilder builder, float rectangleX)
+    {
+        builder.Clear();
+        builder.AddCommand(Quad(new Vector2(0, 0), new Vector2(10, 0), new Vector2(10, 10), new Vector2(0, 10), withPaths: true), Matrix4x4.Identity);
+        builder.AddCommand(Rectangle(rectangleX), Matrix4x4.Identity);
+    }
+
+    [Fact]
+    public void BuildIndexSharesTheDonorsUnchangedArraysOnce()
+    {
+        using var builder = new GpuRenderCommandHitTestCacheBuilder();
+        Add(builder, 20f);
+        var first = builder.BuildIndex();
+        Assert.NotEmpty(first.PathSegments);
+
+        // Only the rectangle moved: new primitives, the same path segments.
+        Add(builder, 25f);
+        var copied = builder.BuildIndex();
+        builder.ShareUnchangedArraysWith(first);
+        var shared = builder.BuildIndex();
+
+        Assert.Same(first.PathSegments, shared.PathSegments);
+        Assert.NotSame(first.Primitives, shared.Primitives);
+        Assert.True(MemoryMarshal.AsBytes(copied.PrimitiveSpan).SequenceEqual(MemoryMarshal.AsBytes(shared.PrimitiveSpan)));
+        Assert.True(MemoryMarshal.AsBytes(copied.NodeSpan).SequenceEqual(MemoryMarshal.AsBytes(shared.NodeSpan)));
+        Assert.True(MemoryMarshal.AsBytes(copied.PathSegmentSpan).SequenceEqual(MemoryMarshal.AsBytes(shared.PathSegmentSpan)));
+
+        // Equal content shares both; the donor serves one build only.
+        builder.ShareUnchangedArraysWith(shared);
+        var again = builder.BuildIndex();
+        Assert.Same(shared.Primitives, again.Primitives);
+        Assert.Same(shared.PathSegments, again.PathSegments);
+        Assert.NotSame(again.Primitives, builder.BuildIndex().Primitives);
+
+        // Clear forgets a donor that was never used.
+        builder.ShareUnchangedArraysWith(again);
+        Add(builder, 25f);
+        Assert.NotSame(again.PathSegments, builder.BuildIndex().PathSegments);
+    }
+
     [Fact]
     public unsafe void CompositorPublishesTheLastIndexAgainForTheSameHitContent()
     {

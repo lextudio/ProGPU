@@ -563,6 +563,22 @@ public sealed class GpuHitTestIndex
         int maxDepth = 8,
         int maxPrimitivesPerNode = 32)
     {
+        return Build(primitives, pathSegments, arrayDonor: null, maxDepth, maxPrimitivesPerNode);
+    }
+
+    /// <summary>
+    /// Builds an index as <see cref="Build(ReadOnlySpan{GpuHitTestPrimitive}, ReadOnlySpan{GpuPathSegment}, int, int)"/>
+    /// does, sharing <paramref name="arrayDonor"/>'s primitive or path-segment array where its content is the same
+    /// instead of copying it. An index never writes its arrays, so sharing them is safe; a frame whose hit content
+    /// changed often changed only one of the two.
+    /// </summary>
+    public static GpuHitTestIndex Build(
+        ReadOnlySpan<GpuHitTestPrimitive> primitives,
+        ReadOnlySpan<GpuPathSegment> pathSegments,
+        GpuHitTestIndex? arrayDonor,
+        int maxDepth = 8,
+        int maxPrimitivesPerNode = 32)
+    {
         if (maxDepth < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(maxDepth));
@@ -579,7 +595,7 @@ public sealed class GpuHitTestIndex
                 CopySpan(primitives),
                 [new GpuHitTestNode(Vector2.Zero, Vector2.Zero, 0, 0, 0, 0)],
                 [],
-                CopySpan(pathSegments));
+                ShareOrCopy(arrayDonor?.PathSegmentArray, pathSegments));
         }
 
         Vector2 min = primitives[0].BoundsMin;
@@ -593,10 +609,24 @@ public sealed class GpuHitTestIndex
         var builder = new Builder(primitives, maxDepth, maxPrimitivesPerNode);
         builder.AddRootNode(min, max);
         return new GpuHitTestIndex(
-            CopySpan(primitives),
+            ShareOrCopy(arrayDonor?.PrimitiveArray, primitives),
             CopyList(builder.Nodes),
             CopyList(builder.PrimitiveIndices),
-            CopySpan(pathSegments));
+            ShareOrCopy(arrayDonor?.PathSegmentArray, pathSegments));
+    }
+
+    // Both element types are laid out without padding, so equal bytes mean equal content.
+    private static T[] ShareOrCopy<T>(T[]? donor, ReadOnlySpan<T> values)
+        where T : unmanaged
+    {
+        if (donor != null &&
+            donor.Length == values.Length &&
+            MemoryMarshal.AsBytes(donor.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(values)))
+        {
+            return donor;
+        }
+
+        return CopySpan(values);
     }
 
     private static T[] CopyList<T>(List<T> values)
