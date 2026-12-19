@@ -174,7 +174,8 @@ public sealed class GpuHitTestingTests
         Assert.Contains("private ref struct Builder", source, StringComparison.Ordinal);
         Assert.Contains("private readonly ReadOnlySpan<GpuHitTestPrimitive> _primitives;", source, StringComparison.Ordinal);
         Assert.Contains("CopySpan(primitives)", source, StringComparison.Ordinal);
-        Assert.Contains("CopySpan(pathSegments)", source, StringComparison.Ordinal);
+        Assert.Contains("ShareOrCopy(arrayDonor?.PathSegmentArray, pathSegments)", source, StringComparison.Ordinal);
+        Assert.Contains("ShareOrCopy(arrayDonor?.PrimitiveArray, primitives)", source, StringComparison.Ordinal);
         Assert.Contains("CopyList(builder.Nodes)", source, StringComparison.Ordinal);
         Assert.Contains("CopyList(builder.PrimitiveIndices)", source, StringComparison.Ordinal);
         Assert.Contains("private static T[] CopyList<T>(List<T> values)", source, StringComparison.Ordinal);

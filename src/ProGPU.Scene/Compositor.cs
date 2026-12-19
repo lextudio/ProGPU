@@ -901,6 +901,8 @@ public unsafe partial class Compositor : IDisposable
             return;
         }
 
+        // Content changed, though often only the primitives or only the path segments.
+        _hitTestCacheBuilder.ShareUnchangedArraysWith(_reusableHitTestIndex);
         ReleaseReusableHitTestIndex();
         SetLastHitTestIndex(_hitTestCacheBuilder.BuildIndex());
     }
