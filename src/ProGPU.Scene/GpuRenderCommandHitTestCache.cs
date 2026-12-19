@@ -31,6 +31,8 @@ public sealed partial class GpuRenderCommandHitTestCacheBuilder : IDisposable
     private readonly IPathHitTestCompilationCache? _pathHitTestCompilationCache;
     private readonly List<GpuHitTestPrimitive> _primitives = new();
     private readonly List<GpuPathSegment> _pathSegments = new();
+    // An earlier index whose unchanged arrays the next BuildIndex shares; used once.
+    private GpuHitTestIndex? _arrayDonor;
     private SmallValueStack<ClipState> _clipStack;
     private SmallValueStack<float> _opacityStack;
     private float _activeOpacity = 1f;
@@ -72,6 +74,7 @@ public sealed partial class GpuRenderCommandHitTestCacheBuilder : IDisposable
     {
         _primitives.Clear();
         _pathSegments.Clear();
+        _arrayDonor = null;
         _clipStack.Clear();
         _opacityStack.Clear();
         _activeOpacity = 1f;
@@ -357,6 +360,12 @@ public sealed partial class GpuRenderCommandHitTestCacheBuilder : IDisposable
                    MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_pathSegments)));
     }
 
+    /// <summary>
+    /// Lets the next <see cref="BuildIndex"/> share <paramref name="index"/>'s primitive or path-segment array where the
+    /// new content is the same, instead of copying it.
+    /// </summary>
+    public void ShareUnchangedArraysWith(GpuHitTestIndex? index) => _arrayDonor = index;
+
     public GpuHitTestIndex BuildIndex(int maxDepth = 8, int maxPrimitivesPerNode = 32)
     {
         if (_sourceCaptureFailed)
@@ -365,9 +374,12 @@ public sealed partial class GpuRenderCommandHitTestCacheBuilder : IDisposable
             throw new InvalidOperationException("An image hit-test scope must be closed before publishing its index.");
         if (_pointRegionStack.Count != 0)
             throw new InvalidOperationException("A source point region must be closed before publishing its index.");
+        GpuHitTestIndex? donor = _arrayDonor;
+        _arrayDonor = null;
         return GpuHitTestIndex.Build(
             CollectionsMarshal.AsSpan(_primitives),
             CollectionsMarshal.AsSpan(_pathSegments),
+            donor,
             maxDepth,
             maxPrimitivesPerNode);
     }
