@@ -399,7 +399,11 @@ sealed class SfntFontFace
         return true;
     }
 
-    internal static bool TryGetGlyphIndexFromCmap(
+    /// <summary>
+    /// Looks a character up in the bytes of a "cmap" table, for a caller that searches many fonts and does not want to
+    /// load each of them. False when the table has no supported Unicode map; the glyph is 0 when the character is missing.
+    /// </summary>
+    public static bool TryGetGlyphIndexFromCmap(
         ReadOnlyMemory<byte> cmapMemory,
         uint codePoint,
         out ushort glyphIndex)

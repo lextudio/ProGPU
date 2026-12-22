@@ -45,7 +45,9 @@ public unsafe partial class GlyphAtlas : IDisposable
     // A 256x256 usable coverage area plus the packer's two-texel perimeter.
     public const uint DefaultInitialAtlasSize = 260;
     public const uint DefaultInitialColorAtlasSize = 64;
-    public const uint DefaultColorAtlasSize = 512;
+    // The atlas starts small and doubles on demand up to this. One Noto Color Emoji bitmap takes 136x128 texels
+    // whatever the text size, so 512 held about a dozen of them.
+    public const uint DefaultColorAtlasSize = 2048;
     private const int InitialRecordCapacity = 48;
     private const int InitialSegmentCapacity = 896;
     public const ulong DefaultGpuOutlineCacheBudgetBytes = 4UL * 1024UL * 1024UL;
@@ -119,6 +121,7 @@ public unsafe partial class GlyphAtlas : IDisposable
         public GlyphInfo Info;
         public ulong LastUsedFrame;
         public bool IsCapacityFallback;
+        public bool IsColorBitmapMiss;
     }
 
     private readonly Dictionary<GlyphKey, CachedGlyph> _glyphs = new();
@@ -1090,9 +1093,9 @@ public unsafe partial class GlyphAtlas : IDisposable
         {
             // Capacity sentinels are retryable on a later frame. A newly visible glyph
             // can then reuse a least-recently-used region instead of remaining on the
-            // slower vector fallback forever.
+            // slower vector fallback forever. A color bitmap has no vector form: it is always retried.
             if (!cached.IsCapacityFallback ||
-                !preferGlyphAtlas || cached.LastUsedFrame == _frameNumber)
+                (!preferGlyphAtlas && !cached.IsColorBitmapMiss) || cached.LastUsedFrame == _frameNumber)
             {
                 if (cached.LastUsedFrame != _frameNumber)
                 {
@@ -1109,7 +1112,7 @@ public unsafe partial class GlyphAtlas : IDisposable
         GlyphInfo info;
         bool coverageWrittenOnCpu = false;
         {
-            if (TryCreateColorBitmapGlyph(font, glyphIdx, size, preferGlyphAtlas, out info))
+            if (TryCreateColorBitmapGlyph(font, glyphIdx, size, preferGlyphAtlas, out info, out bool colorBitmapMiss))
             {
                 CacheGlyph(key, info);
                 RecordBatchGlyphUsage(key, info);
@@ -1136,9 +1139,15 @@ public unsafe partial class GlyphAtlas : IDisposable
                 var outline = font.GetGlyphOutline(glyphIdx);
 
                 // Handle empty glyphs such as font-owned space outlines.
-                if (outline == null)
+                if (outline == null || (colorBitmapMiss && outline.Figures.Count == 0))
                 {
                     info = CreateEmptyGlyphInfo(font, glyphIdx, size);
+                    if (colorBitmapMiss)
+                    {
+                        // Not an empty glyph: the bitmap did not fit in this frame.
+                        CacheGlyph(key, info, isCapacityFallback: true, isColorBitmapMiss: true);
+                        return info;
+                    }
                 }
                 else
                 {
@@ -1358,7 +1367,8 @@ public unsafe partial class GlyphAtlas : IDisposable
         GlyphKey key,
         GlyphInfo info,
         bool isCapacityFallback = false,
-        bool coverageWrittenOnCpu = false)
+        bool coverageWrittenOnCpu = false,
+        bool isColorBitmapMiss = false)
     {
         if (_batchEncoder != null && !info.IsColorBitmap && !isCapacityFallback &&
             !coverageWrittenOnCpu &&
@@ -1372,7 +1382,8 @@ public unsafe partial class GlyphAtlas : IDisposable
         {
             Info = info,
             LastUsedFrame = _frameNumber,
-            IsCapacityFallback = isCapacityFallback
+            IsCapacityFallback = isCapacityFallback,
+            IsColorBitmapMiss = isColorBitmapMiss
         };
     }
 
@@ -1497,9 +1508,11 @@ public unsafe partial class GlyphAtlas : IDisposable
         ushort glyphIndex,
         float size,
         bool preferGlyphAtlas,
-        out GlyphInfo info)
+        out GlyphInfo info,
+        out bool capacityMiss)
     {
         info = default;
+        capacityMiss = false;
         if (!font.TryDecodeBitmapGlyph(
                 glyphIndex,
                 size,
@@ -1520,6 +1533,7 @@ public unsafe partial class GlyphAtlas : IDisposable
                 out var regionWidth,
                 out var regionHeight))
         {
+            capacityMiss = true;
             return false;
         }
 
@@ -1632,7 +1646,8 @@ public unsafe partial class GlyphAtlas : IDisposable
                     out regionHeight);
             }
 
-            if (preferGlyphAtlas && TryReuseLeastRecentlyUsedRegion(
+            // A coverage glyph that is refused here is drawn as a path; a color bitmap would not be drawn at all.
+            if ((preferGlyphAtlas || colorBitmap) && TryReuseLeastRecentlyUsedRegion(
                     allocationWidth,
                     allocationHeight,
                     colorBitmap,

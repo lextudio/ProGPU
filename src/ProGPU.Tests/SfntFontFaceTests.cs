@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Numerics;
 using System.Text;
 using System.Threading.Tasks;
+using ProGPU.Scene;
 using ProGPU.Tests.Headless;
 using ProGPU.Text;
 using ProGPU.Vector;
@@ -427,6 +428,53 @@ public partial class SfntFontFaceTests
         Assert.Equal(first.TexCoordMin, repeated.TexCoordMin);
         Assert.Equal(first.TexCoordMax, repeated.TexCoordMax);
         Assert.Equal(1UL, atlas.TextureRevision);
+    }
+
+    [Fact]
+    public void ColorBitmapThatDidNotFitReplacesAnOlderOneInALaterFrame()
+    {
+        const int bitmapSize = 96;
+        using var bitmap = new SKBitmap(new SKImageInfo(bitmapSize, bitmapSize, SKColorType.Rgba8888, SKAlphaType.Premul));
+        bitmap.Erase(new SKColor(24, 96, 224, 255));
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        var font = new TtfFont(BuildSfntWithTables(
+            ("head", BuildHeadTable()),
+            ("maxp", BuildMaxpTable(3)),
+            ("cmap", BuildCmapFormat4Table()),
+            ("sbix", BuildSingleSbixTable(encoded.ToArray()))));
+        // Room for one bitmap only.
+        using var atlas = new GlyphAtlas(
+            HeadlessWindow.Shared.Context,
+            atlasSize: 256,
+            colorAtlasSize: 128,
+            initialColorAtlasSize: 16,
+            uniformRingBufferSize: 256,
+            coverageRingBufferSize: 256);
+
+        atlas.BeginBatch();
+        GlyphInfo first = atlas.GetOrCreateGlyphByIndex(font, 1, 40f);
+        Assert.True(first.IsColorBitmap);
+        // The first bitmap is still in use in this frame.
+        Assert.Equal(0u, atlas.GetOrCreateGlyphByIndex(font, 1, 41f).Width);
+        ulong generation = atlas.Generation;
+        atlas.EndBatch();
+
+        atlas.BeginBatch();
+        GlyphInfo second = atlas.GetOrCreateGlyphByIndex(font, 1, 41f);
+        Assert.True(second.IsColorBitmap);
+        Assert.Equal((uint)bitmapSize, second.Width);
+        // What was compiled with the first bitmap must be compiled again.
+        Assert.NotEqual(generation, atlas.Generation);
+        atlas.EndBatch();
+    }
+
+    // A page of emoji in one frame: Noto Color Emoji bitmaps are 136x128 at every text size.
+    [Fact]
+    public void DefaultColorAtlasHoldsAPageOfEmoji()
+    {
+        const uint noto = 136 + 2;
+        uint perRow = (CompositorOptions.Default.ColorGlyphAtlasSize - 2) / noto;
+        Assert.True(perRow * perRow >= 150);
     }
 
     [Theory]
