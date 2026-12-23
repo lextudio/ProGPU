@@ -40,7 +40,8 @@
 // Stable C ABI adapter for the ProGPU-owned native text stack. The shaping
 // algorithms remain in Text/Shaping; this file only validates fixed-layout
 // wire records, partitions caller-owned scratch, and performs bulk copies at
-// the language boundary. No supplied pointer is retained.
+// the language boundary. No supplied pointer is retained, except the bytes of
+// a font that the caller explicitly shares.
 
 struct progpu_native_text_owned_font final {
     std::shared_ptr<const progpu::native::text::owned_font_source> source{};
@@ -2674,13 +2675,25 @@ progpu_native_status progpu_native_text_get_shape_requirements(
     return PROGPU_NATIVE_STATUS_SUCCESS;
 }
 
-progpu_native_status progpu_native_text_context_create(
+static std::shared_ptr<progpu::native::text::owned_font_source> make_font_source(
+    const std::uint8_t* font_data, std::size_t font_size, std::uint32_t face_index, bool shared) {
+    using progpu::native::text::owned_font_source;
+    const auto bytes = std::span<const std::byte>(reinterpret_cast<const std::byte*>(font_data), font_size);
+    return shared
+        ? std::make_shared<owned_font_source>(owned_font_source::borrow_tag{}, bytes, face_index)
+        : std::make_shared<owned_font_source>(bytes, face_index);
+}
+
+static progpu_native_status create_text_context(
     std::uint32_t abi_version,
     const std::uint8_t* font_data,
     std::size_t font_size,
     std::uint32_t face_index,
     const std::uint8_t* normalization_data,
     std::size_t normalization_data_size,
+    bool shared,
+    void* font_owner,
+    progpu_native_text_font_release release,
     progpu_native_text_context** context) {
     if (context == nullptr) return PROGPU_NATIVE_STATUS_INVALID_ARGUMENT;
     *context = nullptr;
@@ -2693,8 +2706,8 @@ progpu_native_status progpu_native_text_context_create(
     try {
         auto result = std::make_unique<progpu_native_text_context>();
         result->plans.reserve(progpu_native_text_context::plan_capacity);
-        result->source = std::make_shared<const owned_font_source>(
-            std::span<const std::byte>(reinterpret_cast<const std::byte*>(font_data), font_size), face_index);
+        auto source = make_font_source(font_data, font_size, face_index, shared);
+        result->source = source;
         font_error error = font_error::none;
         if (!sfnt_font_view::try_create(
                 result->source->bytes, result->source->face_index, result->font, &error)) {
@@ -2722,6 +2735,7 @@ progpu_native_status progpu_native_text_context_create(
             result->normalization = *normalization;
             result->has_normalization = true;
         }
+        source->adopt(font_owner, release);
         *context = result.release();
         return PROGPU_NATIVE_STATUS_SUCCESS;
     } catch (const std::bad_alloc&) {
@@ -2729,6 +2743,32 @@ progpu_native_status progpu_native_text_context_create(
     } catch (...) {
         return PROGPU_NATIVE_STATUS_INTERNAL_ERROR;
     }
+}
+
+progpu_native_status progpu_native_text_context_create(
+    std::uint32_t abi_version,
+    const std::uint8_t* font_data,
+    std::size_t font_size,
+    std::uint32_t face_index,
+    const std::uint8_t* normalization_data,
+    std::size_t normalization_data_size,
+    progpu_native_text_context** context) {
+    return create_text_context(abi_version, font_data, font_size, face_index, normalization_data,
+        normalization_data_size, false, nullptr, nullptr, context);
+}
+
+progpu_native_status progpu_native_text_context_create_shared(
+    std::uint32_t abi_version,
+    const std::uint8_t* font_data,
+    std::size_t font_size,
+    std::uint32_t face_index,
+    const std::uint8_t* normalization_data,
+    std::size_t normalization_data_size,
+    void* font_owner,
+    progpu_native_text_font_release release,
+    progpu_native_text_context** context) {
+    return create_text_context(abi_version, font_data, font_size, face_index, normalization_data,
+        normalization_data_size, true, font_owner, release, context);
 }
 
 void progpu_native_text_context_destroy(progpu_native_text_context* context) {
@@ -2821,12 +2861,15 @@ progpu_native_status progpu_native_text_context_get_device_advances(
     return PROGPU_NATIVE_STATUS_SUCCESS;
 }
 
-progpu_native_status progpu_native_text_context_add_fallback_font(
+static progpu_native_status add_fallback_font(
     progpu_native_text_context* context,
     const std::uint8_t* font_data,
     std::size_t font_size,
     std::uint32_t face_index,
     std::uint64_t identity,
+    bool shared,
+    void* font_owner,
+    progpu_native_text_font_release release,
     std::uint32_t* font_index) {
     if (font_index == nullptr) return PROGPU_NATIVE_STATUS_INVALID_ARGUMENT;
     *font_index = 0U;
@@ -2837,8 +2880,8 @@ progpu_native_status progpu_native_text_context_add_fallback_font(
     }
     try {
         progpu_native_text_owned_font owned{};
-        owned.source = std::make_shared<const owned_font_source>(
-            std::span<const std::byte>(reinterpret_cast<const std::byte*>(font_data), font_size), face_index);
+        auto source = make_font_source(font_data, font_size, face_index, shared);
+        owned.source = source;
         owned.identity = identity;
         font_error error = font_error::none;
         if (!sfnt_font_view::try_create(
@@ -2846,6 +2889,7 @@ progpu_native_status progpu_native_text_context_add_fallback_font(
             return status_from_error(error);
         }
         context->fallback_fonts.push_back(std::move(owned));
+        source->adopt(font_owner, release);
         *font_index =
             static_cast<std::uint32_t>(context->fallback_fonts.size());
         return PROGPU_NATIVE_STATUS_SUCCESS;
@@ -2854,6 +2898,30 @@ progpu_native_status progpu_native_text_context_add_fallback_font(
     } catch (...) {
         return PROGPU_NATIVE_STATUS_INTERNAL_ERROR;
     }
+}
+
+progpu_native_status progpu_native_text_context_add_fallback_font(
+    progpu_native_text_context* context,
+    const std::uint8_t* font_data,
+    std::size_t font_size,
+    std::uint32_t face_index,
+    std::uint64_t identity,
+    std::uint32_t* font_index) {
+    return add_fallback_font(context, font_data, font_size, face_index, identity,
+        false, nullptr, nullptr, font_index);
+}
+
+progpu_native_status progpu_native_text_context_add_shared_fallback_font(
+    progpu_native_text_context* context,
+    const std::uint8_t* font_data,
+    std::size_t font_size,
+    std::uint32_t face_index,
+    std::uint64_t identity,
+    void* font_owner,
+    progpu_native_text_font_release release,
+    std::uint32_t* font_index) {
+    return add_fallback_font(context, font_data, font_size, face_index, identity,
+        true, font_owner, release, font_index);
 }
 
 progpu_native_status progpu_native_text_context_get_shape_requirements(

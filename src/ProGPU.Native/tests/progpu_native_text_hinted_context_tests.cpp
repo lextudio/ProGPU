@@ -88,7 +88,7 @@ void verify_public_geometry(progpu_native_font_outline_geometry* geometry,
     }
     transport_require(progpu_native_font_outline_geometry_get_counts(geometry,
         reinterpret_cast<progpu_native_font_outline_counts*>(geometry)) == PROGPU_NATIVE_STATUS_INVALID_ARGUMENT);
-    const auto source_before = batch.identity->source->bytes;
+    const std::vector<std::byte> source_before(batch.identity->source->bytes.begin(), batch.identity->source->bytes.end());
     transport_require(progpu_native_font_outline_geometry_get_counts(geometry,
         reinterpret_cast<progpu_native_font_outline_counts*>(const_cast<std::byte*>(batch.identity->source->bytes.data()))) ==
         PROGPU_NATIVE_STATUS_INVALID_ARGUMENT && batch.identity->source->bytes == source_before);
@@ -432,7 +432,7 @@ void verify_owned_gpos_frame(const progpu::native::text::hinted_glyph_batch& bat
         transport_require(!detail::try_apply_device_gpos_lookup(gpos, 0U, glyphs, options, result.frame, applied, &parse_error) &&
             std::memcmp(glyphs.data(), before.data(), sizeof(glyphs)) == 0);
     }
-    const auto copy = batch.identity->source->bytes;
+    const std::vector<std::byte> copy(batch.identity->source->bytes.begin(), batch.identity->source->bytes.end());
     sfnt_font_view unrelated{};
     transport_require(sfnt_font_view::try_create(copy, batch.identity->source->face_index, unrelated, &parse_error));
     transport_require(bind_hinted_gpos_frame(batch, unrelated).error == hinted_projection_error::invalid_argument);

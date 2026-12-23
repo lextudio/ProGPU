@@ -93,7 +93,7 @@ void verify_boundary(std::uint32_t interpreter) {
         std::memcmp(&request, &before_request, sizeof(request)) == 0);
     transport_require(progpu_native_text_context_shape_hinted_run(context.value, &hint, nullptr, &request,
         reinterpret_cast<progpu_native_hinted_run**>(context.value)) == PROGPU_NATIVE_STATUS_INVALID_ARGUMENT);
-    const auto source_bytes = source->bytes;
+    const std::vector<std::byte> source_bytes(source->bytes.begin(), source->bytes.end());
     transport_require(progpu_native_text_context_shape_hinted_run(context.value, &hint, nullptr, &request,
         reinterpret_cast<progpu_native_hinted_run**>(const_cast<std::byte*>(source->bytes.data()))) == PROGPU_NATIVE_STATUS_INVALID_ARGUMENT &&
         source->bytes == source_bytes);
