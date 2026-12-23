@@ -57,7 +57,9 @@ bool has_open_type_script(
         return false;
     }
     const std::size_t script_list = read_u16(table.bytes, 4U);
-    if (!can_read(table.bytes, script_list, 2U)) return false;
+    if (script_list == 0U || !can_read(table.bytes, script_list, 2U)) {
+        return false;
+    }
     const std::uint16_t count = read_u16(table.bytes, script_list);
     for (std::uint16_t index = 0U; index < count; ++index) {
         const std::size_t record = script_list + 2U + index * 6U;
@@ -76,7 +78,9 @@ bool has_open_type_feature(
         if (!font.try_get_table(table_tag, table) ||
             !can_read(table.bytes, 6U, 2U)) continue;
         const std::size_t feature_list = read_u16(table.bytes, 6U);
-        if (!can_read(table.bytes, feature_list, 2U)) continue;
+        if (feature_list == 0U || !can_read(table.bytes, feature_list, 2U)) {
+            continue;
+        }
         const std::uint16_t count = read_u16(table.bytes, feature_list);
         for (std::uint16_t index = 0U; index < count; ++index) {
             const std::size_t record = feature_list + 2U + index * 6U;

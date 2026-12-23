@@ -5,6 +5,7 @@
 #include "progpu_native_text.hpp"
 #include "progpu_native_text_font_source.hpp"
 #include "../progpu_native_text_cluster_breaks_internal.hpp"
+#include "../Shaping/progpu_native_glyph_growth_internal.hpp"
 #include "../Font/progpu_native_hinted_transport.hpp"
 #include "../Font/progpu_native_hinted_shaper.hpp"
 #include "../Font/progpu_native_hinted_outline.hpp"
@@ -750,8 +751,10 @@ bool try_build_capacities(
         }
     }
     const std::uint64_t expanded_count = decomposed_count + request.input_count;
-    const std::uint64_t base_capacity =
-        static_cast<std::uint64_t>(request.input_count) * 3U;
+    std::uint64_t base_capacity = 0U;
+    for (std::uint32_t index = 0U; index < request.input_count; ++index) {
+        base_capacity += detail::glyph_growth(request.input[index].code_point);
+    }
     const std::uint64_t glyph_capacity =
         std::max(base_capacity, expanded_count);
     if (glyph_capacity > std::numeric_limits<std::uint32_t>::max()) {
@@ -1730,6 +1733,10 @@ inline bool collect_active_ot_lookups(
     if (!read_u16_be(table, 4U, script_list_off16) || !read_u16_be(table, 6U, feature_list_off16)) {
         return false;
     }
+    if (script_list_off16 == 0U || feature_list_off16 == 0U) {
+        active_lookups.assign(lookup_count, false); // Null offsets are empty lists.
+        return true;
+    }
     const std::size_t script_list_off = script_list_off16;
     const std::size_t feature_list_off = feature_list_off16;
     std::uint16_t feature_count = 0U;
@@ -2109,6 +2116,7 @@ inline bool analyze_ot_table(
     }};
     std::uint16_t lookup_list_off16 = 0U;
     if (!read_u16_be(table, 8U, lookup_list_off16)) return false;
+    if (lookup_list_off16 == 0U) return true; // No lookups at all.
     const std::size_t lookup_list_off = lookup_list_off16;
     std::uint16_t lookup_count = 0U;
     if (!read_u16_be(table, lookup_list_off, lookup_count)) return false;

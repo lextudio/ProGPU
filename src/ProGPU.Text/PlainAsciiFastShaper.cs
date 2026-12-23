@@ -928,8 +928,12 @@ internal static class PlainAsciiFastShaper
             bool[] activeLookups)
         {
             if (!ReadU16(table, 4, out ushort scriptListOff) ||
-                !ReadU16(table, 6, out ushort featureListOff) ||
-                !ReadU16(table, scriptListOff, out ushort scriptCount) ||
+                !ReadU16(table, 6, out ushort featureListOff))
+            {
+                return false;
+            }
+            if (scriptListOff == 0 || featureListOff == 0) return true; // Null offsets are empty lists.
+            if (!ReadU16(table, scriptListOff, out ushort scriptCount) ||
                 !ReadU16(table, featureListOff, out ushort featureCount))
             {
                 return false;
@@ -981,9 +985,9 @@ internal static class PlainAsciiFastShaper
 
         private static bool InspectGsub(ReadOnlySpan<byte> gsub, uint[] asciiGids, bool[] complex)
         {
-            if (!ReadU16(gsub, 8, out ushort lookupListOff) ||
-                !ReadU16(gsub, lookupListOff, out ushort lookupCount))
-                return false;
+            if (!ReadU16(gsub, 8, out ushort lookupListOff)) return false;
+            if (lookupListOff == 0) return true; // No lookups at all.
+            if (!ReadU16(gsub, lookupListOff, out ushort lookupCount)) return false;
 
             bool[] active = new bool[lookupCount];
             if (!CollectActiveLookups(gsub, DefaultGsubTags, lookupCount, active))
@@ -1055,9 +1059,9 @@ internal static class PlainAsciiFastShaper
 
         private static bool InspectGpos(ReadOnlySpan<byte> gpos, uint[] asciiGids, bool[] complex, ref bool hasPairPos)
         {
-            if (!ReadU16(gpos, 8, out ushort lookupListOff) ||
-                !ReadU16(gpos, lookupListOff, out ushort lookupCount))
-                return false;
+            if (!ReadU16(gpos, 8, out ushort lookupListOff)) return false;
+            if (lookupListOff == 0) return true; // No lookups at all.
+            if (!ReadU16(gpos, lookupListOff, out ushort lookupCount)) return false;
 
             bool[] active = new bool[lookupCount];
             if (!CollectActiveLookups(gpos, DefaultGposTags, lookupCount, active))
