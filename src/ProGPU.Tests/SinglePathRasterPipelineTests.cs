@@ -41,9 +41,11 @@ public sealed class SinglePathRasterPipelineTests
                 uint width = pathIndex % 3 == 0 ? 1u : pathIndex % 3 == 1 ? 7u : 17u;
                 uint height = pathIndex % 2 == 0 ? 9u : 13u;
                 uint rowWords = (width + 3) / 4 + 3;
+                // Origins that put no sample on a curve: there either side is right, and the
+                // original root formulas and the present ones may differ.
                 uniforms.Add(new PathUniforms
                 {
-                    XStart = scaled ? -2.25f : 0f, YStart = scaled ? -1.75f : 0f,
+                    XStart = scaled ? -2.3125f : 0.0625f, YStart = scaled ? -1.75f : 0f,
                     ScaleX = scaled ? 1.25f : 1f, ScaleY = scaled ? 0.75f : 1f,
                     PathIndex = pathIndex, OutputOffsetWords = outputWords, OutputRowWords = rowWords,
                     Width = width, Height = height, SampleGrid = grid, PathOpKind = 0,

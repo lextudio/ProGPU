@@ -81,7 +81,8 @@ public sealed class RasterCrossingGlyphTests
             segments.AddRange(shape);
             foreach (uint width in new uint[] { 0, 1, 2, 3, 4, 7, 16, 17 })
                 foreach (float scale in new[] { 0.875f, 1f, 1.125f })
-                    foreach (float phase in new[] { 0f, 0.3125f })
+                    // No phase that puts a sample on a curve: there either side is right.
+                    foreach (float phase in new[] { 0f, 0.28125f })
                     {
                         uint rowWords = (width + 3) / 4 + 3;
                         cases.Add(new Uniform
