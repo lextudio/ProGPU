@@ -635,7 +635,7 @@ internal static unsafe partial class NativeMethods
         byte* normalizationData,
         nuint normalizationDataSize,
         nint fontOwner,
-        delegate* unmanaged[Cdecl]<nint, void> release,
+        nint release,
         nint* context);
 
     [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_get_device_advances")]
@@ -671,7 +671,7 @@ internal static unsafe partial class NativeMethods
         uint faceIndex,
         ulong identity,
         nint fontOwner,
-        delegate* unmanaged[Cdecl]<nint, void> release,
+        nint release,
         uint* fontIndex);
 
     [LibraryImport(

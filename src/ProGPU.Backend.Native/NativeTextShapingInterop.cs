@@ -352,7 +352,7 @@ public sealed unsafe partial class NativeTextShapingContext : IDisposable
                 null,
                 0,
                 owner,
-                &NativeSharedFontData.Release,
+                NativeSharedFontData.ReleaseCallback,
                 &context);
         }
         finally
@@ -391,7 +391,7 @@ public sealed unsafe partial class NativeTextShapingContext : IDisposable
                     faceIndex,
                     identity,
                     owner,
-                    &NativeSharedFontData.Release,
+                    NativeSharedFontData.ReleaseCallback,
                     index);
             }
         }
