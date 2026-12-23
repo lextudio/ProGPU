@@ -152,7 +152,7 @@ public static class GpuOpenTypeLookupPlanCompiler
         int table = checked((int)plan.Tables.GsubOffset);
         if (!CanRead(data, table, 10)) return false;
         int scriptList = table + ReadU16(data, table + 4);
-        if (!CanRead(data, scriptList, 2)) return false;
+        if (scriptList == table || !CanRead(data, scriptList, 2)) return false;
         ushort count = ReadU16(data, scriptList);
         for (var index = 0; index < count; index++)
         {
@@ -225,6 +225,8 @@ public static class GpuOpenTypeLookupPlanCompiler
         if (!CanRead(data, table, 10) || end > data.Length) return;
         int featureList = table + ReadU16(data, table + 6);
         int lookupList = table + ReadU16(data, table + 8);
+        // A null offset is an empty list.
+        if (featureList == table || lookupList == table) return;
         if (!CanRead(data, featureList, 2) || !CanRead(data, lookupList, 2)) return;
         Dictionary<ushort, int>? substitutions = GetFeatureVariationSubstitutions(plan, data, table, end);
         HashSet<ushort> allowed = ResolveLanguageSystem(
@@ -431,7 +433,7 @@ public static class GpuOpenTypeLookupPlanCompiler
     {
         required = ushort.MaxValue;
         int scriptList = table + ReadU16(data, table + 4);
-        if (!CanRead(data, scriptList, 2)) return [];
+        if (scriptList == table || !CanRead(data, scriptList, 2)) return [];
         int selected = 0;
         int defaultFallback = 0;
         int lowercaseDefaultFallback = 0;

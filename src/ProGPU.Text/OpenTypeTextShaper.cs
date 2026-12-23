@@ -403,7 +403,7 @@ public static class OpenTypeTextShaper
         ReadOnlySpan<byte> data = memory.Span;
         if (!CanRead(data, 6, 2)) return;
         int featureListOffset = ReadU16(data, 6);
-        if (!CanRead(data, featureListOffset, 2)) return;
+        if (featureListOffset == 0 || !CanRead(data, featureListOffset, 2)) return;
         ushort featureCount = ReadU16(data, featureListOffset);
         for (var index = 0; index < featureCount; index++)
         {
@@ -1486,7 +1486,7 @@ public static class OpenTypeTextShaper
         }
 
         int featureListOffset = ReadU16(data, 6);
-        if (!CanRead(data, featureListOffset, 2))
+        if (featureListOffset == 0 || !CanRead(data, featureListOffset, 2))
         {
             return result;
         }
@@ -1697,6 +1697,7 @@ public static class OpenTypeTextShaper
         requiredFeatureIndex = ushort.MaxValue;
         if (!CanRead(data, 4, 2)) return null;
         int scriptListOffset = ReadU16(data, 4);
+        if (scriptListOffset == 0) return [];
         if (!CanRead(data, scriptListOffset, 2)) return null;
         ushort scriptCount = ReadU16(data, scriptListOffset);
         uint requestedScript = ToTag(script);
@@ -1718,7 +1719,7 @@ public static class OpenTypeTextShaper
         int scriptOffset = selectedScriptOffset != 0 ? selectedScriptOffset :
             defaultScriptOffset != 0 ? defaultScriptOffset :
             lowercaseDefaultScriptOffset != 0 ? lowercaseDefaultScriptOffset : latinScriptOffset;
-        if (!CanRead(data, scriptOffset, 4)) return [];
+        if (scriptOffset == 0 || !CanRead(data, scriptOffset, 4)) return [];
 
         int languageOffset = 0;
         ushort defaultRelative = ReadU16(data, scriptOffset);
@@ -2083,7 +2084,7 @@ public static class OpenTypeTextShaper
     {
         if (!CanRead(data, subtableOffset, 8) ||
             FindCoverage(data, subtableOffset + ReadU16(data, subtableOffset + 2), glyphs[position]) < 0) return GsubApplyResult.NoMatch;
-        int classDef = subtableOffset + ReadU16(data, subtableOffset + 4);
+        int classDef = GetClassDefinition(data, subtableOffset, 4);
         ushort setCount = ReadU16(data, subtableOffset + 6);
         int firstClass = GetGlyphClass(data, classDef, glyphs[position]);
         if ((uint)firstClass >= setCount || !CanRead(data, subtableOffset + 8 + firstClass * 2, 2)) return GsubApplyResult.NoMatch;
@@ -2387,9 +2388,9 @@ public static class OpenTypeTextShaper
             return GsubApplyResult.NoMatch;
         }
 
-        int backtrackClassDef = subtableOffset + ReadU16(data, subtableOffset + 4);
-        int inputClassDef = subtableOffset + ReadU16(data, subtableOffset + 6);
-        int lookaheadClassDef = subtableOffset + ReadU16(data, subtableOffset + 8);
+        int backtrackClassDef = GetClassDefinition(data, subtableOffset, 4);
+        int inputClassDef = GetClassDefinition(data, subtableOffset, 6);
+        int lookaheadClassDef = GetClassDefinition(data, subtableOffset, 8);
         ushort setCount = ReadU16(data, subtableOffset + 10);
         int firstClass = GetGlyphClass(data, inputClassDef, glyphs[position]);
         if ((uint)firstClass >= setCount || !CanRead(data, subtableOffset + 12 + firstClass * 2, 2))
@@ -2778,7 +2779,7 @@ public static class OpenTypeTextShaper
         }
 
         int lookupListOffset = ReadU16(data, 8);
-        if (!CanRead(data, lookupListOffset, 2))
+        if (lookupListOffset == 0 || !CanRead(data, lookupListOffset, 2))
         {
             return false;
         }
@@ -2844,9 +2845,17 @@ public static class OpenTypeTextShaper
         return -1;
     }
 
+    // The class definition that a subtable names in the field at fieldOffset; 0 when the font has none (a null offset), for
+    // which GetGlyphClass puts every glyph in class zero.
+    private static int GetClassDefinition(ReadOnlySpan<byte> data, int subtableOffset, int fieldOffset)
+    {
+        ushort relative = ReadU16(data, subtableOffset + fieldOffset);
+        return relative == 0 ? 0 : subtableOffset + relative;
+    }
+
     private static int GetGlyphClass(ReadOnlySpan<byte> data, int offset, ushort glyph)
     {
-        if (!CanRead(data, offset, 4)) return 0;
+        if (offset == 0 || !CanRead(data, offset, 4)) return 0;
         ushort format = ReadU16(data, offset);
         if (format == 1)
         {
@@ -3621,8 +3630,8 @@ public static class OpenTypeTextShaper
             return false;
         }
         if (ReadU16(data, offset) != 2 || !CanRead(data, offset, 16)) return false;
-        int class1 = GetGlyphClass(data, offset + ReadU16(data, offset + 8), glyphs.GetGlyph(position));
-        int class2 = GetGlyphClass(data, offset + ReadU16(data, offset + 10), glyphs.GetGlyph(second));
+        int class1 = GetGlyphClass(data, GetClassDefinition(data, offset, 8), glyphs.GetGlyph(position));
+        int class2 = GetGlyphClass(data, GetClassDefinition(data, offset, 10), glyphs.GetGlyph(second));
         int class1Count = ReadU16(data, offset + 12);
         int class2Count = ReadU16(data, offset + 14);
         if ((uint)class1 >= class1Count || (uint)class2 >= class2Count)
@@ -3894,7 +3903,7 @@ public static class OpenTypeTextShaper
     {
         if (!CanRead(data, offset, 8) ||
             FindCoverage(data, offset + ReadU16(data, offset + 2), glyphs.GetGlyph(position)) < 0) return false;
-        int classDef = offset + ReadU16(data, offset + 4);
+        int classDef = GetClassDefinition(data, offset, 4);
         int setCount = ReadU16(data, offset + 6);
         int firstClass = GetGlyphClass(data, classDef, glyphs.GetGlyph(position));
         if ((uint)firstClass >= setCount || !CanRead(data, offset + 8 + firstClass * 2, 2)) return false;
@@ -4027,9 +4036,9 @@ public static class OpenTypeTextShaper
     {
         if (!CanRead(data, offset, 12) ||
             FindCoverage(data, offset + ReadU16(data, offset + 2), glyphs.GetGlyph(position)) < 0) return false;
-        int backtrackClassDef = offset + ReadU16(data, offset + 4);
-        int inputClassDef = offset + ReadU16(data, offset + 6);
-        int lookaheadClassDef = offset + ReadU16(data, offset + 8);
+        int backtrackClassDef = GetClassDefinition(data, offset, 4);
+        int inputClassDef = GetClassDefinition(data, offset, 6);
+        int lookaheadClassDef = GetClassDefinition(data, offset, 8);
         int setCount = ReadU16(data, offset + 10);
         int firstClass = GetGlyphClass(data, inputClassDef, glyphs.GetGlyph(position));
         if ((uint)firstClass >= setCount || !CanRead(data, offset + 12 + firstClass * 2, 2)) return false;
@@ -4469,8 +4478,8 @@ public static class OpenTypeTextShaper
             return false;
         }
         if (format != 2 || !CanRead(data, offset, 16)) return false;
-        int class1Def = offset + ReadU16(data, offset + 8);
-        int class2Def = offset + ReadU16(data, offset + 10);
+        int class1Def = GetClassDefinition(data, offset, 8);
+        int class2Def = GetClassDefinition(data, offset, 10);
         int class1Count = ReadU16(data, offset + 12);
         int class2Count = ReadU16(data, offset + 14);
         int class1 = GetGlyphClass(data, class1Def, glyphs.GetGlyph(position));
@@ -4943,7 +4952,7 @@ public static class OpenTypeTextShaper
         ReadOnlySpan<byte> data = memory.Span;
         if (!CanRead(data, 4, 2)) return false;
         int scriptList = ReadU16(data, 4);
-        if (!CanRead(data, scriptList, 2)) return false;
+        if (scriptList == 0 || !CanRead(data, scriptList, 2)) return false;
         int count = ReadU16(data, scriptList);
         uint requested = ToTag(scriptTag);
         for (var index = 0; index < count; index++)
