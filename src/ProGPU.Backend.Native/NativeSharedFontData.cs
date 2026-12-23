@@ -45,6 +45,12 @@ internal static unsafe class NativeSharedFontData
         pinned.Unpin();
     }
 
+    /// <summary>
+    /// <see cref="Release"/> as an address: the WebAssembly interpreter cannot call a native function that has a parameter
+    /// of a function pointer type.
+    /// </summary>
+    internal static nint ReleaseCallback => (nint)(delegate* unmanaged[Cdecl]<nint, void>)&Release;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    internal static void Release(nint owner) => Free(owner);
+    private static void Release(nint owner) => Free(owner);
 }
