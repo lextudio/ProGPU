@@ -126,8 +126,59 @@ void original_collection_identity_survives_context()
 }
 }
 
+// The engine reads the caller's own bytes and says once, after the last owner
+// of the font is gone, that it no longer needs them.
+void shared_fonts_are_not_copied_and_are_released_once()
+{
+    using namespace progpu::native::text;
+    const auto release = [](void* owner) { ++*static_cast<int*>(owner); };
+    const auto primary = font_bytes(true, 7U);
+    const auto fallback = font_bytes(true, 231U);
+    int primary_released = 0;
+    int fallback_released = 0;
+    std::uint32_t index = 99U;
+    std::shared_ptr<const owned_font_source> retained;
+    progpu_native_text_context* context = nullptr;
+    require(progpu_native_text_context_create_shared(PROGPU_NATIVE_ABI_VERSION, primary.data(), primary.size(), 0U,
+        nullptr, 0U, &primary_released, release, &context) == PROGPU_NATIVE_STATUS_SUCCESS && context != nullptr);
+    require(progpu_native_text_context_add_shared_fallback_font(context, fallback.data(), fallback.size(), 0U, 5U,
+        &fallback_released, release, &index) == PROGPU_NATIVE_STATUS_SUCCESS && index == 1U);
+    retained = select_context_font_source(context, 0U);
+    require(static_cast<const void*>(retained->bytes.data()) == primary.data() &&
+        static_cast<const void*>(select_context_font_source(context, 1U)->bytes.data()) == fallback.data());
+    const std::uint32_t glyph = 2U;
+    for (const std::uint32_t palette : {0U, 1U}) {
+        float output = -91.0F;
+        std::uint32_t available = 0U;
+        require(progpu_native_text_context_get_device_advances(context, palette, 12U, &glyph, 1U, &output, 1U,
+            &available) == PROGPU_NATIVE_STATUS_SUCCESS && available == 1U && output == (palette == 0U ? 7.0F : 231.0F));
+    }
+    // Growing the list of fallback fonts moves them; their bytes stay in use.
+    for (std::uint32_t next = 2U; next <= 20U; ++next)
+        require(progpu_native_text_context_add_shared_fallback_font(context, fallback.data(), fallback.size(), 0U,
+            5U + next, nullptr, nullptr, &index) == PROGPU_NATIVE_STATUS_SUCCESS && index == next);
+    require(primary_released == 0 && fallback_released == 0);
+    progpu_native_text_context_destroy(context);
+    require(primary_released == 0 && fallback_released == 1);
+    retained.reset();
+    require(primary_released == 1 && fallback_released == 1);
+
+    // After a failure the bytes are the caller's again: no call of release.
+    const bytes invalid(4U, std::uint8_t{0});
+    context = nullptr;
+    require(progpu_native_text_context_create_shared(PROGPU_NATIVE_ABI_VERSION, invalid.data(), invalid.size(), 0U,
+        nullptr, 0U, &primary_released, release, &context) != PROGPU_NATIVE_STATUS_SUCCESS && context == nullptr);
+    require(progpu_native_text_context_create_shared(PROGPU_NATIVE_ABI_VERSION, nullptr, 0U, 0U,
+        nullptr, 0U, &primary_released, release, &context) == PROGPU_NATIVE_STATUS_INVALID_ARGUMENT);
+    context_owner valid(primary);
+    require(progpu_native_text_context_add_shared_fallback_font(valid.value, invalid.data(), invalid.size(), 0U, 0U,
+        &primary_released, release, &index) != PROGPU_NATIVE_STATUS_SUCCESS);
+    require(primary_released == 1);
+}
+
 int main() {
     original_collection_identity_survives_context();
+    shared_fonts_are_not_copied_and_are_released_once();
     auto original = font_bytes();
     context_owner context(original);
     std::fill(original.begin(), original.end(), std::uint8_t{0}); // Context owns its bytes.

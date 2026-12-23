@@ -292,6 +292,59 @@ public partial class SfntFontFaceTests
     }
 
     [Fact]
+    public void TtfFontUsesTheCallersMemoryWithoutACopy()
+    {
+        byte[] fontData = BuildMetricsTtc(1000, 2048);
+        string file = Path.Combine(Path.GetTempPath(), $"progpu-shared-font-{Guid.NewGuid():N}.ttc");
+        File.WriteAllBytes(file, fontData);
+
+        try
+        {
+            Assert.True(MappedFontData.TryOpen(file, out MappedFontData? mapped));
+
+            var array = new TtfFont(fontData.AsMemory(), 1);
+            var part = new TtfFont(new byte[4].Concat(fontData).ToArray().AsMemory(4), 1);
+            var first = new TtfFont(mapped!.Memory, 0);
+            var second = new TtfFont(mapped.Memory, 1);
+
+            Assert.Same(fontData, array.OwnedFontData);
+            Assert.Equal(2048, array.UnitsPerEm);
+            Assert.Equal(2048, part.UnitsPerEm);
+            Assert.Null(second.OwnedFontData);
+            Assert.True(second.UsesExternalStorage);
+            Assert.True(first.FontData.Equals(second.FontData));
+            Assert.Equal(1000, first.UnitsPerEm);
+            Assert.Equal(2048, second.UnitsPerEm);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void TtfFontUnpacksWoffFromMemoryThatIsNotAnArray()
+    {
+        byte[] fontData = Convert.FromBase64String(CffWoffFontBase64);
+        string file = Path.Combine(Path.GetTempPath(), $"progpu-shared-font-{Guid.NewGuid():N}.woff");
+        File.WriteAllBytes(file, fontData);
+
+        try
+        {
+            Assert.True(MappedFontData.TryOpen(file, out MappedFontData? mapped));
+
+            var font = new TtfFont(mapped!.Memory, 0);
+
+            Assert.NotNull(font.OwnedFontData);
+            Assert.Equal(new TtfFont(fontData).FontData.ToArray(), font.FontData.ToArray());
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void TtfFontReadsClosestSbixStrikeAndDuplicateGlyph()
     {
         byte[] fontData = BuildSfntWithTables(

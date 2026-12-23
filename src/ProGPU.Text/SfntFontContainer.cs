@@ -14,6 +14,9 @@ internal static class SfntFontContainer
     private const int SfntHeaderSize = 12;
     private const int SfntDirectoryEntrySize = 16;
 
+    public static bool IsCompressed(ReadOnlySpan<byte> fontData) =>
+        fontData.StartsWith("wOFF"u8) || fontData.StartsWith("wOF2"u8);
+
     public static byte[] Normalize(byte[] fontData)
     {
         ArgumentNullException.ThrowIfNull(fontData);

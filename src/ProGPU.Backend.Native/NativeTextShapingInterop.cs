@@ -317,7 +317,14 @@ public sealed unsafe partial class NativeTextShapingContext : IDisposable
                     $"Native text context creation failed with {status}.");
             }
         }
-        try { _owner = new NativeTextContextOwner(context, NativeMethods.DestroyTextContext); }
+        _owner = CreateOwner(context);
+    }
+
+    private NativeTextShapingContext(nint context) => _owner = CreateOwner(context);
+
+    private static NativeTextContextOwner CreateOwner(nint context)
+    {
+        try { return new NativeTextContextOwner(context, NativeMethods.DestroyTextContext); }
         catch
         {
             NativeMethods.DestroyTextContext(context);
@@ -325,7 +332,76 @@ public sealed unsafe partial class NativeTextShapingContext : IDisposable
         }
     }
 
+    /// <summary>
+    /// Creates a context over the caller's own font bytes, without a copy: a font collection can have over a
+    /// hundred megabytes. The bytes must not change. They stay pinned until the context and every paragraph and
+    /// glyph resource made from it are gone.
+    /// </summary>
+    public static NativeTextShapingContext CreateShared(ReadOnlyMemory<byte> fontData, uint faceIndex = 0)
+    {
+        nint context = 0;
+        nint owner = NativeSharedFontData.Pin(fontData, out byte* fontPointer);
+        NativeRendererStatus status = NativeRendererStatus.InternalError;
+        try
+        {
+            status = NativeMethods.CreateSharedTextContext(
+                NativeMethods.AbiVersion,
+                fontPointer,
+                checked((nuint)fontData.Length),
+                faceIndex,
+                null,
+                0,
+                owner,
+                &NativeSharedFontData.Release,
+                &context);
+        }
+        finally
+        {
+            if (status != NativeRendererStatus.Success) NativeSharedFontData.Free(owner);
+        }
+
+        return status == NativeRendererStatus.Success
+            ? new NativeTextShapingContext(context)
+            : throw new InvalidOperationException($"Native text context creation failed with {status}.");
+    }
+
     ~NativeTextShapingContext() => DisposeCore();
+
+    /// <summary>
+    /// Adds a fallback face over the caller's own bytes, under the rules of <see cref="CreateShared"/>.
+    /// </summary>
+    public NativeRendererStatus AddSharedFallbackFont(
+        ReadOnlyMemory<byte> fontData,
+        out uint fontIndex,
+        uint faceIndex = 0,
+        ulong identity = 0)
+    {
+        using var use = _owner.Acquire();
+        fontIndex = 0;
+        nint owner = NativeSharedFontData.Pin(fontData, out byte* fontPointer);
+        NativeRendererStatus status = NativeRendererStatus.InternalError;
+        try
+        {
+            fixed (uint* index = &fontIndex)
+            {
+                status = NativeMethods.AddTextContextSharedFallbackFont(
+                    use.Handle,
+                    fontPointer,
+                    checked((nuint)fontData.Length),
+                    faceIndex,
+                    identity,
+                    owner,
+                    &NativeSharedFontData.Release,
+                    index);
+            }
+        }
+        finally
+        {
+            if (status != NativeRendererStatus.Success) NativeSharedFontData.Free(owner);
+        }
+
+        return status;
+    }
 
     /// <summary>
     /// Copies one immutable fallback face into the retained native context.
