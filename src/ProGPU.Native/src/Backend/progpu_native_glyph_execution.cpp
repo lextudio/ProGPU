@@ -17,11 +17,6 @@ namespace progpu::native::execution {
 
 namespace {
 
-struct cpu_roots {
-    std::array<float, 3U> values{};
-    std::uint32_t count = 0U;
-};
-
 struct cpu_crossing {
     float x = 0.0F;
     int direction = 0;
@@ -30,9 +25,6 @@ struct cpu_crossing {
 struct cpu_curve_y_metadata {
     float minimum = 0.0F;
     float maximum = 0.0F;
-    float cubic = 0.0F;
-    float quadratic = 0.0F;
-    float linear = 0.0F;
 };
 
 struct covered_sample_pair {
@@ -46,94 +38,66 @@ constexpr std::uint8_t coverage_from_sample_count(
         (covered_samples * 255U + 32U) / 64U);
 }
 
-cpu_roots solve_quadratic_cpu(float a, float b, float c) noexcept {
-    cpu_roots result{};
-    if (std::abs(a) < 0.00001F) {
-        if (std::abs(b) > 0.00001F) {
-            result.values[0] = -c / b;
-            result.count = 1U;
+using cpu_cubic = std::array<float, 4U>;
+
+// The number of steps is the one of GlyphRasterizer.wgsl.
+constexpr std::uint32_t curve_root_steps = 8U;
+
+float cubic_value_cpu(const cpu_cubic& k, float t) noexcept {
+    const float s = 1.0F - t;
+    return ((k[0] * s + 3.0F * k[1] * t) * s + 3.0F * k[2] * t * t) * s +
+        k[3] * t * t * t;
+}
+
+// The parameters where the cubic turns, in order. One that is absent is 0.
+std::array<float, 2U> cubic_turns_cpu(const cpu_cubic& k) noexcept {
+    const float d0 = k[1] - k[0];
+    const float d1 = k[2] - k[1];
+    const float d2 = k[3] - k[2];
+    const float discriminant = d1 * d1 - d0 * d2;
+    if (discriminant <= 0.0F) {
+        return {0.0F, 0.0F};
+    }
+    // Roots of d0 (1-t)^2 + 2 d1 t (1-t) + d2 t^2 as t / (1-t), without
+    // cancellation.
+    const float root = std::sqrt(discriminant);
+    const float q = -(d1 >= 0.0F ? d1 + root : d1 - root);
+    const float first = q * d2 > 0.0F ? q / (q + d2) : 0.0F;
+    const float second = q * d0 > 0.0F ? d0 / (d0 + q) : 0.0F;
+    return {std::min(first, second), std::max(first, second)};
+}
+
+// The crossing between two parameters whose values lie on different sides of
+// zero.
+float cubic_root_between_cpu(
+    const cpu_cubic& k,
+    float start,
+    float end,
+    bool rising) noexcept {
+    float low = start;
+    float high = end;
+    float t = 0.5F * (start + end);
+    for (std::uint32_t step = 0U; step < curve_root_steps; ++step) {
+        const float current = t;
+        const float value = cubic_value_cpu(k, current);
+        if ((value <= 0.0F) == rising) {
+            low = current;
+        } else {
+            high = current;
         }
-        return result;
+        const float s = 1.0F - current;
+        const float slope = 3.0F * ((k[1] - k[0]) * s * s +
+            2.0F * (k[2] - k[1]) * s * current +
+            (k[3] - k[2]) * current * current);
+        t = 0.5F * (low + high);
+        if (slope != 0.0F) {
+            const float next = current - value / slope;
+            if (next >= low && next <= high) {
+                t = next;
+            }
+        }
     }
-    const float discriminant = b * b - 4.0F * a * c;
-    if (discriminant == 0.0F) {
-        result.values[0] = -b / (2.0F * a);
-        result.count = 1U;
-    } else if (discriminant > 0.0F) {
-        const float root = std::sqrt(discriminant);
-        result.values[0] = (-b - root) / (2.0F * a);
-        result.values[1] = (-b + root) / (2.0F * a);
-        result.count = 2U;
-    }
-    return result;
-}
-
-float shader_cbrt_cpu(float value) noexcept {
-    return value < 0.0F
-        ? -std::pow(-value, 1.0F / 3.0F)
-        : std::pow(value, 1.0F / 3.0F);
-}
-
-cpu_roots solve_cubic_cpu(
-    float a_in,
-    float b_in,
-    float c_in,
-    float d_in) noexcept {
-    if (std::abs(a_in) < 0.00001F) {
-        return solve_quadratic_cpu(b_in, c_in, d_in);
-    }
-    cpu_roots result{};
-    const float a = b_in / a_in;
-    const float b = c_in / a_in;
-    const float c = d_in / a_in;
-    const float p = b - a * a / 3.0F;
-    const float q = c - a * b / 3.0F +
-        2.0F * a * a * a / 27.0F;
-    const float discriminant = q * q / 4.0F + p * p * p / 27.0F;
-    if (discriminant > 0.0F) {
-        const float root = std::sqrt(discriminant);
-        const float u = shader_cbrt_cpu(-q / 2.0F + root);
-        const float v = shader_cbrt_cpu(-q / 2.0F - root);
-        result.values[0] = u + v - a / 3.0F;
-        result.count = 1U;
-    } else if (p < 0.0F) {
-        constexpr float pi = 3.14159265359F;
-        const float radius = 2.0F * std::sqrt(-p / 3.0F);
-        const float ratio = std::clamp(
-            -q / (2.0F * std::sqrt(-p * p * p / 27.0F)),
-            -1.0F,
-            1.0F);
-        const float theta = std::acos(ratio);
-        result.values[0] = radius * std::cos(theta / 3.0F) - a / 3.0F;
-        result.values[1] = radius *
-            std::cos((theta + 2.0F * pi) / 3.0F) - a / 3.0F;
-        result.values[2] = radius *
-            std::cos((theta + 4.0F * pi) / 3.0F) - a / 3.0F;
-        result.count = 3U;
-    } else {
-        result.values[0] = -a / 3.0F;
-        result.count = 1U;
-    }
-    return result;
-}
-
-bool is_winding_root_valid(
-    float t,
-    float derivative_y,
-    float sample_y,
-    float start_y,
-    float end_y) noexcept {
-    if (t < 0.005F) {
-        return derivative_y > 0.0F
-            ? sample_y >= start_y
-            : derivative_y < 0.0F && sample_y < start_y;
-    }
-    if (t > 0.995F) {
-        return derivative_y > 0.0F
-            ? sample_y < end_y
-            : derivative_y < 0.0F && sample_y >= end_y;
-    }
-    return true;
+    return t;
 }
 
 template<bool UseCurveMetadata, typename TVisitor>
@@ -166,59 +130,10 @@ void visit_glyph_crossings_cpu(
             continue;
         }
 
+        const bool quadratic =
+            segment.kind == PROGPU_NATIVE_PATH_SEGMENT_QUADRATIC;
         const auto& c = segment.p2;
-        if (segment.kind == PROGPU_NATIVE_PATH_SEGMENT_QUADRATIC) {
-            const float minimum_y = UseCurveMetadata
-                ? curve_metadata[index].minimum
-                : std::min(a.y, std::min(b.y, c.y));
-            const float maximum_y = UseCurveMetadata
-                ? curve_metadata[index].maximum
-                : std::max(a.y, std::max(b.y, c.y));
-            if (sample_y < minimum_y || sample_y > maximum_y) {
-                continue;
-            }
-            const float qa = UseCurveMetadata
-                ? curve_metadata[index].quadratic
-                : a.y - 2.0F * b.y + c.y;
-            const float qb = UseCurveMetadata
-                ? curve_metadata[index].linear
-                : 2.0F * (b.y - a.y);
-            const float qc = a.y - sample_y;
-            const cpu_roots roots = solve_quadratic_cpu(qa, qb, qc);
-            for (std::uint32_t root_index = 0U;
-                 root_index < roots.count;
-                 ++root_index) {
-                const float t = roots.values[root_index];
-                if (t < -0.01F || t > 1.01F) {
-                    continue;
-                }
-                const float evaluated_t = std::clamp(
-                    t, 0.00001F, 0.99999F);
-                const float evaluated_one_minus_t = 1.0F - evaluated_t;
-                const float derivative_y =
-                    2.0F * evaluated_one_minus_t * (b.y - a.y) +
-                    2.0F * evaluated_t * (c.y - b.y);
-                if (!is_winding_root_valid(
-                        t, derivative_y, sample_y, a.y, c.y)) {
-                    continue;
-                }
-                const float clamped_t = std::clamp(t, 0.0F, 1.0F);
-                const float one_minus_t = 1.0F - clamped_t;
-                const float crossing_x =
-                    one_minus_t * one_minus_t * a.x +
-                    2.0F * one_minus_t * clamped_t * b.x +
-                    clamped_t * clamped_t * c.x;
-                const int direction = derivative_y > 0.0F
-                    ? 1
-                    : derivative_y < 0.0F ? -1 : 0;
-                if (direction != 0) {
-                    visitor(crossing_x, direction);
-                }
-            }
-            continue;
-        }
-
-        const auto& d = segment.p3;
+        const auto& d = quadratic ? segment.p2 : segment.p3;
         const float minimum_y = UseCurveMetadata
             ? curve_metadata[index].minimum
             : std::min(std::min(a.y, b.y), std::min(c.y, d.y));
@@ -228,44 +143,42 @@ void visit_glyph_crossings_cpu(
         if (sample_y < minimum_y || sample_y > maximum_y) {
             continue;
         }
-        const float ca = UseCurveMetadata
-            ? curve_metadata[index].cubic
-            : -a.y + 3.0F * b.y - 3.0F * c.y + d.y;
-        const float cb = UseCurveMetadata
-            ? curve_metadata[index].quadratic
-            : 3.0F * a.y - 6.0F * b.y + 3.0F * c.y;
-        const float cc = UseCurveMetadata
-            ? curve_metadata[index].linear
-            : -3.0F * a.y + 3.0F * b.y;
-        const float cd = a.y - sample_y;
-        const cpu_roots roots = solve_cubic_cpu(ca, cb, cc, cd);
-        for (std::uint32_t root_index = 0U;
-             root_index < roots.count;
-             ++root_index) {
-            const float t = roots.values[root_index];
-            if (t < -0.01F || t > 1.01F) {
+
+        // Same algorithm as GlyphRasterizer.wgsl. The curve is split where it
+        // turns in y, and whether a part crosses the row follows from the side
+        // of its two ends alone, so the crossings of a closed contour cancel
+        // whatever the rounding is. Closed-form roots lose the crossings of
+        // nearly straight curves and leave a line across the glyph.
+        cpu_cubic x{a.x, b.x, c.x, d.x};
+        cpu_cubic y{a.y, b.y, c.y, d.y};
+        if (quadratic) {
+            // The same curve written as a cubic.
+            x[1] = (a.x + 2.0F * b.x) / 3.0F;
+            x[2] = (2.0F * b.x + d.x) / 3.0F;
+            y[1] = (a.y + 2.0F * b.y) / 3.0F;
+            y[2] = (2.0F * b.y + d.y) / 3.0F;
+        }
+        for (float& value : y) {
+            value -= sample_y;
+        }
+        const std::array<float, 2U> turns = cubic_turns_cpu(y);
+        float start = 0.0F;
+        bool start_below = a.y <= sample_y;
+        for (std::uint32_t part = 0U; part < 3U; ++part) {
+            const float part_end = part < 2U ? turns[part] : 1.0F;
+            if (part_end <= start) {
                 continue;
             }
-            const float evaluated_t = std::clamp(t, 0.00001F, 0.99999F);
-            const float derivative_y = 3.0F * ca * evaluated_t * evaluated_t +
-                2.0F * cb * evaluated_t + cc;
-            if (!is_winding_root_valid(
-                    t, derivative_y, sample_y, a.y, d.y)) {
-                continue;
+            const bool end_below = part < 2U
+                ? cubic_value_cpu(y, part_end) <= 0.0F
+                : d.y <= sample_y;
+            if (start_below != end_below) {
+                const float t =
+                    cubic_root_between_cpu(y, start, part_end, start_below);
+                visitor(cubic_value_cpu(x, t), start_below ? 1 : -1);
             }
-            const float clamped_t = std::clamp(t, 0.0F, 1.0F);
-            const float one_minus_t = 1.0F - clamped_t;
-            const float crossing_x =
-                one_minus_t * one_minus_t * one_minus_t * a.x +
-                3.0F * one_minus_t * one_minus_t * clamped_t * b.x +
-                3.0F * one_minus_t * clamped_t * clamped_t * c.x +
-                clamped_t * clamped_t * clamped_t * d.x;
-            const int direction = derivative_y > 0.0F
-                ? 1
-                : derivative_y < 0.0F ? -1 : 0;
-            if (direction != 0) {
-                visitor(crossing_x, direction);
-            }
+            start = part_end;
+            start_below = end_below;
         }
     }
 }
@@ -668,19 +581,12 @@ bool rasterize_glyph_coverage_cpu(
                         a.y, std::min(b.y, c.y));
                     metadata.maximum = std::max(
                         a.y, std::max(b.y, c.y));
-                    metadata.quadratic = a.y - 2.0F * b.y + c.y;
-                    metadata.linear = 2.0F * (b.y - a.y);
                 } else if (segment.kind == PROGPU_NATIVE_PATH_SEGMENT_CUBIC) {
                     const auto& d = segment.p3;
                     metadata.minimum = std::min(
                         std::min(a.y, b.y), std::min(c.y, d.y));
                     metadata.maximum = std::max(
                         std::max(a.y, b.y), std::max(c.y, d.y));
-                    metadata.cubic =
-                        -a.y + 3.0F * b.y - 3.0F * c.y + d.y;
-                    metadata.quadratic =
-                        3.0F * a.y - 6.0F * b.y + 3.0F * c.y;
-                    metadata.linear = -3.0F * a.y + 3.0F * b.y;
                 }
             }
         }

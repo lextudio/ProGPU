@@ -8635,7 +8635,7 @@
       "id": "p9-src_pro_gpu_native_src_backend_progpu_native_gly-adaea4",
       "file": "src/ProGPU.Native/src/Backend/progpu_native_glyph_execution.cpp",
       "law": "ProGpuLean.Src.ProGpuNative.Backend.RootP9Files2.progpu_native_glyph_execution_bounded_clamp_order_safe",
-      "pattern": "const\\ float\\ ratio\\ =\\ std::clamp\\(",
+      "pattern": "float\\ cubic_root_between_cpu\\(",
       "note": "L102: progpu_native_glyph_execution.cpp: bounded arithmetic / clamping preserves [lo, hi] containment, idempotence, and order "
     },
     {
@@ -15824,7 +15824,7 @@
       "id": "p9-src_pro_gpu_text_glyph_atlas_cpu_rasterizer_cs-97bf90",
       "file": "src/ProGPU.Text/GlyphAtlas.CpuRasterizer.cs",
       "law": "ProGpuLean.Src.ProGPU.Text.RootP9Files1.glyph_atlas_cpu_rasterizer_bounded_clamp_order_safe",
-      "pattern": "float\\ evaluatedT\\ =\\ Math\\.Clamp\\(t,\\ 0\\.00001f,\\ 0\\.99999f\\);",
+      "pattern": "private\\ static\\ float\\ CubicRootBetweenCpu\\(",
       "note": "L310: GlyphAtlas.CpuRasterizer.cs: bounded arithmetic / clamping preserves [lo, hi] containment, idempotence, and order monoto"
     },
     {
@@ -19408,7 +19408,7 @@
       "id": "p9c-src_pro_gpu_backend_shaders_glyph_rasterizer_w-fb73f5",
       "file": "src/ProGPU.Backend/Shaders/GlyphRasterizer.wgsl",
       "law": "ProGpuLean.Shaders.glyph8x8Quantize_monotone",
-      "pattern": "fn\\ solve_quadratic\\(a:\\ f32,\\ b:\\ f32,\\ c:\\ f32\\)\\ \\->\\ QuadraticRoots\\ \\{",
+      "pattern": "fn\\ glyph_row_coverage_byte\\(sample_xs:\\ SampleRow,\\ py:\\ f32,\\ record:\\ GlyphRecord\\)\\ \\->\\ u32\\ \\{",
       "note": "L1: Live source contract anchor for audited law ProGpuLean.Shaders.glyph8x8Quantize_monotone"
     },
     {

@@ -268,6 +268,7 @@ public unsafe partial class GlyphAtlas
     {
         positiveCrossingCount = 0;
         negativeCrossingStart = crossings.Length;
+        Span<float> curve = stackalloc float[3];
         uint end = checked(record.StartSegment + record.SegmentCount);
         for (uint index = record.StartSegment; index < end; index++)
         {
@@ -291,104 +292,15 @@ public unsafe partial class GlyphAtlas
                 continue;
             }
 
-            Vector2 c = segment.P2;
-            if (segment.SegmentType == 1U)
+            int count = CollectCurveCrossingsCpu(segment, sampleY, curve, out bool rising);
+            for (int crossing = 0; crossing < count; crossing++, rising = !rising)
             {
-                int rootCount = SolveQuadraticCpu(
-                    a.Y - 2f * b.Y + c.Y,
-                    2f * (b.Y - a.Y),
-                    a.Y - sampleY,
-                    out float root0,
-                    out float root1);
-                for (int rootIndex = 0; rootIndex < rootCount; rootIndex++)
-                {
-                    float t = rootIndex == 0 ? root0 : root1;
-                    if (t < -0.01f || t > 1.01f)
-                    {
-                        continue;
-                    }
-                    float evaluatedT = Math.Clamp(t, 0.00001f, 0.99999f);
-                    float derivativeY =
-                        2f * (1f - evaluatedT) * (b.Y - a.Y) +
-                        2f * evaluatedT * (c.Y - b.Y);
-                    if (!IsWindingRootValid(
-                            t, derivativeY, sampleY, a.Y, c.Y))
-                    {
-                        continue;
-                    }
-                    float clampedT = Math.Clamp(t, 0f, 1f);
-                    float oneMinusT = 1f - clampedT;
-                    float crossingX =
-                        oneMinusT * oneMinusT * a.X +
-                        2f * oneMinusT * clampedT * b.X +
-                        clampedT * clampedT * c.X;
-                    int direction = derivativeY > 0f
-                        ? 1
-                        : derivativeY < 0f ? -1 : 0;
-                    if (direction != 0)
-                    {
-                        AddGlyphCrossing(
-                            crossingX,
-                            direction,
-                            crossings,
-                            ref positiveCrossingCount,
-                            ref negativeCrossingStart);
-                    }
-                }
-                continue;
-            }
-
-            Vector2 d = segment.P3;
-            float ca = -a.Y + 3f * b.Y - 3f * c.Y + d.Y;
-            float cb = 3f * a.Y - 6f * b.Y + 3f * c.Y;
-            float cc = -3f * a.Y + 3f * b.Y;
-            int cubicRootCount = SolveCubicCpu(
-                ca,
-                cb,
-                cc,
-                a.Y - sampleY,
-                out float cubicRoot0,
-                out float cubicRoot1,
-                out float cubicRoot2);
-            for (int rootIndex = 0; rootIndex < cubicRootCount; rootIndex++)
-            {
-                float t = rootIndex switch
-                {
-                    0 => cubicRoot0,
-                    1 => cubicRoot1,
-                    _ => cubicRoot2
-                };
-                if (t < -0.01f || t > 1.01f)
-                {
-                    continue;
-                }
-                float evaluatedT = Math.Clamp(t, 0.00001f, 0.99999f);
-                float derivativeY =
-                    3f * ca * evaluatedT * evaluatedT +
-                    2f * cb * evaluatedT + cc;
-                if (!IsWindingRootValid(t, derivativeY, sampleY, a.Y, d.Y))
-                {
-                    continue;
-                }
-                float clampedT = Math.Clamp(t, 0f, 1f);
-                float oneMinusT = 1f - clampedT;
-                float crossingX =
-                    oneMinusT * oneMinusT * oneMinusT * a.X +
-                    3f * oneMinusT * oneMinusT * clampedT * b.X +
-                    3f * oneMinusT * clampedT * clampedT * c.X +
-                    clampedT * clampedT * clampedT * d.X;
-                int direction = derivativeY > 0f
-                    ? 1
-                    : derivativeY < 0f ? -1 : 0;
-                if (direction != 0)
-                {
-                    AddGlyphCrossing(
-                        crossingX,
-                        direction,
-                        crossings,
-                        ref positiveCrossingCount,
-                        ref negativeCrossingStart);
-                }
+                AddGlyphCrossing(
+                    curve[crossing],
+                    rising ? 1 : -1,
+                    crossings,
+                    ref positiveCrossingCount,
+                    ref negativeCrossingStart);
             }
         }
     }
@@ -465,6 +377,7 @@ public unsafe partial class GlyphAtlas
         ReadOnlySpan<GpuSegment> segments)
     {
         int winding = 0;
+        Span<float> curve = stackalloc float[3];
         uint end = checked(record.StartSegment + record.SegmentCount);
         for (uint index = record.StartSegment; index < end; index++)
         {
@@ -493,211 +406,126 @@ public unsafe partial class GlyphAtlas
                 continue;
             }
 
-            Vector2 c = segment.P2;
-            if (segment.SegmentType == 1U)
+            int count = CollectCurveCrossingsCpu(segment, sampleY, curve, out bool rising);
+            for (int crossing = 0; crossing < count; crossing++, rising = !rising)
             {
-                int rootCount = SolveQuadraticCpu(
-                    a.Y - 2f * b.Y + c.Y,
-                    2f * (b.Y - a.Y),
-                    a.Y - sampleY,
-                    out float quadraticRoot0,
-                    out float quadraticRoot1);
-                for (int rootIndex = 0; rootIndex < rootCount; rootIndex++)
+                if (sampleX < curve[crossing])
                 {
-                    float t = rootIndex == 0
-                        ? quadraticRoot0
-                        : quadraticRoot1;
-                    if (t < -0.01f || t > 1.01f)
-                    {
-                        continue;
-                    }
-                    float evaluatedT = Math.Clamp(t, 0.00001f, 0.99999f);
-                    float derivativeY =
-                        2f * (1f - evaluatedT) * (b.Y - a.Y) +
-                        2f * evaluatedT * (c.Y - b.Y);
-                    if (!IsWindingRootValid(
-                            t,
-                            derivativeY,
-                            sampleY,
-                            a.Y,
-                            c.Y))
-                    {
-                        continue;
-                    }
-                    float clampedT = Math.Clamp(t, 0f, 1f);
-                    float oneMinusT = 1f - clampedT;
-                    float crossingX =
-                        oneMinusT * oneMinusT * a.X +
-                        2f * oneMinusT * clampedT * b.X +
-                        clampedT * clampedT * c.X;
-                    winding += sampleX < crossingX
-                        ? derivativeY > 0f ? 1 : derivativeY < 0f ? -1 : 0
-                        : 0;
+                    winding += rising ? 1 : -1;
                 }
-                continue;
-            }
-
-            Vector2 d = segment.P3;
-            float ca = -a.Y + 3f * b.Y - 3f * c.Y + d.Y;
-            float cb = 3f * a.Y - 6f * b.Y + 3f * c.Y;
-            float cc = -3f * a.Y + 3f * b.Y;
-            int cubicRootCount = SolveCubicCpu(
-                ca,
-                cb,
-                cc,
-                a.Y - sampleY,
-                out float root0,
-                out float root1,
-                out float root2);
-            for (int rootIndex = 0; rootIndex < cubicRootCount; rootIndex++)
-            {
-                float t = rootIndex switch
-                {
-                    0 => root0,
-                    1 => root1,
-                    _ => root2
-                };
-                if (t < -0.01f || t > 1.01f)
-                {
-                    continue;
-                }
-                float evaluatedT = Math.Clamp(t, 0.00001f, 0.99999f);
-                float derivativeY =
-                    3f * ca * evaluatedT * evaluatedT +
-                    2f * cb * evaluatedT + cc;
-                if (!IsWindingRootValid(
-                        t,
-                        derivativeY,
-                        sampleY,
-                        a.Y,
-                        d.Y))
-                {
-                    continue;
-                }
-                float clampedT = Math.Clamp(t, 0f, 1f);
-                float oneMinusT = 1f - clampedT;
-                float crossingX =
-                    oneMinusT * oneMinusT * oneMinusT * a.X +
-                    3f * oneMinusT * oneMinusT * clampedT * b.X +
-                    3f * oneMinusT * clampedT * clampedT * c.X +
-                    clampedT * clampedT * clampedT * d.X;
-                winding += sampleX < crossingX
-                    ? derivativeY > 0f ? 1 : derivativeY < 0f ? -1 : 0
-                    : 0;
             }
         }
 
         return winding;
     }
 
-    private static int SolveQuadraticCpu(
-        float a,
-        float b,
-        float c,
-        out float root0,
-        out float root1)
+    // Same algorithm as GlyphRasterizer.wgsl. A curve is split where it turns in y, and whether
+    // a part crosses the row follows from the side of its two ends alone, so the crossings of a
+    // closed contour cancel whatever the rounding is. Closed-form roots lose the crossings of
+    // nearly straight curves and leave a line across the glyph. Successive crossings alternate
+    // in direction; rising is the direction of the first one.
+    private static int CollectCurveCrossingsCpu(
+        in GpuSegment segment,
+        float sampleY,
+        Span<float> crossings,
+        out bool rising)
     {
-        root0 = 0f;
-        root1 = 0f;
-        if (MathF.Abs(a) < 0.00001f)
-        {
-            if (MathF.Abs(b) <= 0.00001f)
-            {
-                return 0;
-            }
-            root0 = -c / b;
-            return 1;
-        }
-
-        float discriminant = b * b - 4f * a * c;
-        if (discriminant == 0f)
-        {
-            root0 = -b / (2f * a);
-            return 1;
-        }
-        if (discriminant <= 0f)
+        rising = false;
+        bool quadratic = segment.SegmentType == 1U;
+        Vector2 a = segment.P0;
+        Vector2 b = segment.P1;
+        Vector2 c = segment.P2;
+        Vector2 d = quadratic ? c : segment.P3;
+        if (sampleY < MathF.Min(MathF.Min(a.Y, b.Y), MathF.Min(c.Y, d.Y)) ||
+            sampleY > MathF.Max(MathF.Max(a.Y, b.Y), MathF.Max(c.Y, d.Y)))
         {
             return 0;
         }
+
+        if (quadratic)
+        {
+            // The same curve written as a cubic.
+            c = (2f * b + d) / 3f;
+            b = (a + 2f * b) / 3f;
+        }
+        var x = new Vector4(a.X, b.X, c.X, d.X);
+        var y = new Vector4(a.Y - sampleY, b.Y - sampleY, c.Y - sampleY, d.Y - sampleY);
+
+        Vector2 turns = CubicTurnsCpu(y);
+        int count = 0;
+        float start = 0f;
+        bool startBelow = a.Y <= sampleY;
+        for (int part = 0; part < 3; part++)
+        {
+            float end = part == 0 ? turns.X : part == 1 ? turns.Y : 1f;
+            if (end <= start)
+            {
+                continue;
+            }
+            bool endBelow = part == 2 ? d.Y <= sampleY : CubicValueCpu(y, end) <= 0f;
+            if (startBelow != endBelow)
+            {
+                if (count == 0)
+                {
+                    rising = startBelow;
+                }
+                float t = CubicRootBetweenCpu(y, start, end, startBelow);
+                crossings[count++] = CubicValueCpu(x, t);
+            }
+            start = end;
+            startBelow = endBelow;
+        }
+        return count;
+    }
+
+    private static float CubicValueCpu(in Vector4 k, float t)
+    {
+        float s = 1f - t;
+        return ((k.X * s + 3f * k.Y * t) * s + 3f * k.Z * t * t) * s + k.W * t * t * t;
+    }
+
+    // The parameters where the cubic turns, in order. One that is absent is 0.
+    private static Vector2 CubicTurnsCpu(in Vector4 k)
+    {
+        float d0 = k.Y - k.X;
+        float d1 = k.Z - k.Y;
+        float d2 = k.W - k.Z;
+        float discriminant = d1 * d1 - d0 * d2;
+        if (discriminant <= 0f)
+        {
+            return Vector2.Zero;
+        }
+        // Roots of d0 (1-t)^2 + 2 d1 t (1-t) + d2 t^2 as t / (1-t), without cancellation.
         float root = MathF.Sqrt(discriminant);
-        root0 = (-b - root) / (2f * a);
-        root1 = (-b + root) / (2f * a);
-        return 2;
+        float q = -(d1 >= 0f ? d1 + root : d1 - root);
+        float first = q * d2 > 0f ? q / (q + d2) : 0f;
+        float second = q * d0 > 0f ? d0 / (d0 + q) : 0f;
+        return new Vector2(MathF.Min(first, second), MathF.Max(first, second));
     }
 
-    private static int SolveCubicCpu(
-        float aIn,
-        float bIn,
-        float cIn,
-        float dIn,
-        out float root0,
-        out float root1,
-        out float root2)
+    // The crossing between two parameters whose values lie on different sides of zero.
+    private static float CubicRootBetweenCpu(in Vector4 k, float start, float end, bool rising)
     {
-        root0 = 0f;
-        root1 = 0f;
-        root2 = 0f;
-        if (MathF.Abs(aIn) < 0.00001f)
+        const int steps = 8;
+        float low = start;
+        float high = end;
+        float t = 0.5f * (start + end);
+        for (int step = 0; step < steps; step++)
         {
-            return SolveQuadraticCpu(bIn, cIn, dIn, out root0, out root1);
+            float value = CubicValueCpu(k, t);
+            if ((value <= 0f) == rising)
+            {
+                low = t;
+            }
+            else
+            {
+                high = t;
+            }
+            float s = 1f - t;
+            float slope = 3f * ((k.Y - k.X) * s * s + 2f * (k.Z - k.Y) * s * t + (k.W - k.Z) * t * t);
+            float next = slope == 0f ? float.NaN : t - value / slope;
+            t = next >= low && next <= high ? next : 0.5f * (low + high);
         }
-
-        float a = bIn / aIn;
-        float b = cIn / aIn;
-        float c = dIn / aIn;
-        float p = b - a * a / 3f;
-        float q = c - a * b / 3f + 2f * a * a * a / 27f;
-        float discriminant = q * q / 4f + p * p * p / 27f;
-        if (discriminant > 0f)
-        {
-            float root = MathF.Sqrt(discriminant);
-            float u = ShaderCbrtCpu(-q / 2f + root);
-            float v = ShaderCbrtCpu(-q / 2f - root);
-            root0 = u + v - a / 3f;
-            return 1;
-        }
-        if (p < 0f)
-        {
-            const float pi = 3.14159265359f;
-            float radius = 2f * MathF.Sqrt(-p / 3f);
-            float ratio = Math.Clamp(
-                -q / (2f * MathF.Sqrt(-p * p * p / 27f)),
-                -1f,
-                1f);
-            float theta = MathF.Acos(ratio);
-            root0 = radius * MathF.Cos(theta / 3f) - a / 3f;
-            root1 = radius * MathF.Cos((theta + 2f * pi) / 3f) - a / 3f;
-            root2 = radius * MathF.Cos((theta + 4f * pi) / 3f) - a / 3f;
-            return 3;
-        }
-
-        root0 = -a / 3f;
-        return 1;
-    }
-
-    private static float ShaderCbrtCpu(float value) => value < 0f
-        ? -MathF.Pow(-value, 1f / 3f)
-        : MathF.Pow(value, 1f / 3f);
-
-    private static bool IsWindingRootValid(
-        float t,
-        float derivativeY,
-        float sampleY,
-        float startY,
-        float endY)
-    {
-        if (t < 0.005f)
-        {
-            return derivativeY > 0f
-                ? sampleY >= startY
-                : derivativeY < 0f && sampleY < startY;
-        }
-        if (t > 0.995f)
-        {
-            return derivativeY > 0f
-                ? sampleY < endY
-                : derivativeY < 0f && sampleY >= endY;
-        }
-        return true;
+        return t;
     }
 }
