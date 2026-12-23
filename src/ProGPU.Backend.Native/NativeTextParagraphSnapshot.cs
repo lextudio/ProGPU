@@ -675,9 +675,10 @@ public sealed class NativeTextParagraphSnapshot
         uint metadata = BitConverter.IsLittleEndian ? (uint)length : (uint)length << 16;
         for (int lane = 0; lane < 4; lane++)
         {
-            var record = Vector128.Shuffle(codepoints, Vector128.Create((uint)lane, uint.MaxValue, uint.MaxValue, uint.MaxValue)) |
-                Vector128.Create(0U, (uint)(source + lane * length), metadata, 0U);
-            record.CopyTo(words.Slice(lane * 4, 4));
+            // Not Vector128.Shuffle with the lane as a variable: in a published browser page .NET 11.0.1 compiles that at run
+            // time and gives the lane's value also for the indexes out of range, where the result must be 0.
+            Vector128.Create(codepoints.GetElement(lane), (uint)(source + lane * length), metadata, 0U)
+                .CopyTo(words.Slice(lane * 4, 4));
         }
     }
 
