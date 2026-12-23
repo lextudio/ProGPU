@@ -4414,6 +4414,26 @@ PROGPU_NATIVE_API progpu_native_status progpu_native_text_context_create(
     const uint8_t* normalization_data,
     size_t normalization_data_size,
     progpu_native_text_context** context);
+/*
+ * The same context over the caller's own font bytes, which are not copied: a
+ * font collection can have over a hundred megabytes. After success the bytes
+ * must stay readable and unchanged until the engine calls release(font_owner),
+ * once, on the thread that lets go of the last context, paragraph or glyph
+ * resource made from the font. release may be null for bytes that live for the
+ * rest of the process. After a failure it is not called: the bytes are the
+ * caller's again on return.
+ */
+typedef void (*progpu_native_text_font_release)(void* font_owner);
+PROGPU_NATIVE_API progpu_native_status progpu_native_text_context_create_shared(
+    uint32_t abi_version,
+    const uint8_t* font_data,
+    size_t font_size,
+    uint32_t face_index,
+    const uint8_t* normalization_data,
+    size_t normalization_data_size,
+    void* font_owner,
+    progpu_native_text_font_release release,
+    progpu_native_text_context** context);
 PROGPU_NATIVE_API void progpu_native_text_context_destroy(
     progpu_native_text_context* context);
 
@@ -4451,6 +4471,18 @@ progpu_native_text_context_add_fallback_font(
     size_t font_size,
     uint32_t face_index,
     uint64_t identity,
+    uint32_t* font_index);
+/* The fallback face with the caller's own bytes, under the rules of
+ * progpu_native_text_context_create_shared. */
+PROGPU_NATIVE_API progpu_native_status
+progpu_native_text_context_add_shared_fallback_font(
+    progpu_native_text_context* context,
+    const uint8_t* font_data,
+    size_t font_size,
+    uint32_t face_index,
+    uint64_t identity,
+    void* font_owner,
+    progpu_native_text_font_release release,
     uint32_t* font_index);
 PROGPU_NATIVE_API progpu_native_status
 progpu_native_text_context_get_shape_requirements(

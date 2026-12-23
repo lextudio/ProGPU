@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -255,6 +256,15 @@ public partial class TtfFont
     {
     }
 
+    /// <summary>
+    /// Loads a face from bytes that must not change. An array or the memory of a <see cref="MemoryManager{T}"/>, such
+    /// as a mapped file, is used as it is, without a copy.
+    /// </summary>
+    public TtfFont(ReadOnlyMemory<byte> fontData, int faceIndex)
+        : this(CreateSharedStorage(fontData), faceIndex, null, null)
+    {
+    }
+
     private TtfFont(
         FontDataStorage storage,
         int faceIndex,
@@ -391,6 +401,34 @@ public partial class TtfFont
         ArgumentNullException.ThrowIfNull(fontData);
         byte[] normalized = SfntFontContainer.Normalize(fontData);
         return new FontDataStorage(normalized, normalized, null);
+    }
+
+    private static unsafe FontDataStorage CreateSharedStorage(ReadOnlyMemory<byte> fontData)
+    {
+        if (MemoryMarshal.TryGetArray(fontData, out ArraySegment<byte> segment))
+        {
+            return CreateOwnedStorage(segment.Offset == 0 && segment.Count == segment.Array!.Length
+                ? segment.Array
+                : fontData.ToArray());
+        }
+
+        if (SfntFontContainer.IsCompressed(fontData.Span) ||
+            !MemoryMarshal.TryGetMemoryManager(fontData, out MemoryManager<byte>? _))
+        {
+            return CreateOwnedStorage(fontData.ToArray());
+        }
+
+        var pinned = new PinnedFontData(fontData);
+        return new FontDataStorage(fontData, null, pinned, pinned.DataAddress);
+    }
+
+    private sealed unsafe class PinnedFontData(ReadOnlyMemory<byte> data)
+    {
+        private MemoryHandle _handle = data.Pin();
+
+        internal nint DataAddress => (nint)_handle.Pointer;
+
+        ~PinnedFontData() => _handle.Dispose();
     }
 
     private static FontDataStorage CreateFileStorage(string filePath)

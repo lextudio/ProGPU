@@ -638,6 +638,19 @@ internal static unsafe partial class NativeMethods
         nuint normalizationDataSize,
         nint* context);
 
+    [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_create_shared")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial NativeRendererStatus CreateSharedTextContext(
+        uint abiVersion,
+        byte* fontData,
+        nuint fontSize,
+        uint faceIndex,
+        byte* normalizationData,
+        nuint normalizationDataSize,
+        nint fontOwner,
+        delegate* unmanaged[Cdecl]<nint, void> release,
+        nint* context);
+
     [LibraryImport(LibraryName, EntryPoint = "progpu_native_text_context_get_device_advances")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial NativeRendererStatus GetTextContextDeviceAdvances(
@@ -658,6 +671,20 @@ internal static unsafe partial class NativeMethods
         nuint fontSize,
         uint faceIndex,
         ulong identity,
+        uint* fontIndex);
+
+    [LibraryImport(
+        LibraryName,
+        EntryPoint = "progpu_native_text_context_add_shared_fallback_font")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial NativeRendererStatus AddTextContextSharedFallbackFont(
+        nint context,
+        byte* fontData,
+        nuint fontSize,
+        uint faceIndex,
+        ulong identity,
+        nint fontOwner,
+        delegate* unmanaged[Cdecl]<nint, void> release,
         uint* fontIndex);
 
     [LibraryImport(
