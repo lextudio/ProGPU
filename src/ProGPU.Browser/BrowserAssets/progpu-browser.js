@@ -2941,7 +2941,8 @@ function reloadAfterDeviceLoss(detail) {
   } catch { }
   if (!stored) {
     // Without the note the next loss could not be told from the first: do not start what cannot be stopped.
-    reportGpuStatus('WebGPU device lost', `${detail} ${deviceCannotDraw}`, true);
+    // Its own title: a page may rely on "WebGPU device lost" alone being followed by a reload.
+    reportGpuStatus('WebGPU device not restored', `${detail} This page cannot note a reload, so it does not start one. ${deviceCannotDraw}`, true);
     return;
   }
   reportGpuStatus('WebGPU device lost', `${detail} Reloading the retained application to reconstruct GPU resources.`, true);
