@@ -305,6 +305,10 @@ public sealed class SampleProjectSplitTests
         // The managed host never destroys its own device, so it must report one the browser destroyed.
         Assert.Contains("onDeviceDestroyed: info => {", managedHost, StringComparison.Ordinal);
         Assert.Contains("reportGpuStatus('WebGPU device destroyed'", managedHost, StringComparison.Ordinal);
+        // A device that is lost again right after a reload must not reload the page for ever.
+        Assert.Contains("else reloadAfterDeviceLoss(detail);", managedHost, StringComparison.Ordinal);
+        Assert.Contains("reloadAfterDeviceLoss(message.detail);", managedHost, StringComparison.Ordinal);
+        Assert.DoesNotContain("location.reload(), 250);", managedHost, StringComparison.Ordinal);
         Assert.Contains("import('./progpu-browser-host.js')", nativeHost, StringComparison.Ordinal);
         Assert.Contains("host.installResponsiveCanvas(", nativeHost, StringComparison.Ordinal);
         Assert.Contains("host.requestProGpuWebGpuDevice({", nativeHost, StringComparison.Ordinal);
