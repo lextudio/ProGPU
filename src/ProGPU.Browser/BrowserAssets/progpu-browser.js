@@ -2862,6 +2862,13 @@ async function initializeGpu(request, canvas, executionMode, diagnostics,
         reportGpuStatus('WebGPU validation error', detail, true);
       }
     },
+    onDeviceDestroyed: info => {
+      // This host never destroys its presentation device, so "destroyed" for the current one means the browser
+      // gave it up (a browser that cannot present does so at once). A reload would only repeat it: say so instead
+      // of leaving a white page. A page that is going away destroys its devices too, and that is no error.
+      if (deviceGeneration !== state.deviceGeneration || pageIsLeaving) return;
+      reportGpuStatus('WebGPU device destroyed', `${info.message || 'The browser destroyed the device'}. Nothing can be drawn. Check that this browser can present WebGPU, then reload the page.`, true);
+    },
     onDeviceLost: info => {
       reportGpuStatus('WebGPU device lost', `${info.reason}: ${info.message}. Reloading the retained application to reconstruct GPU resources.`, true);
       if (isDispatcherWorker) globalThis.postMessage({ type: 'device-lost' });
@@ -2907,6 +2914,10 @@ async function initializeGpu(request, canvas, executionMode, diagnostics,
     diagnostics
   };
 }
+
+let pageIsLeaving = false;
+globalThis.addEventListener?.('pagehide', () => { pageIsLeaving = true; });
+globalThis.addEventListener?.('pageshow', () => { pageIsLeaving = false; });
 
 function reportGpuStatus(title, detail, isError) {
   if (isError) globalThis.console.error(`[ProGPU] ${title}: ${detail}`);

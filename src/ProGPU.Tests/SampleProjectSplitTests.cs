@@ -302,6 +302,9 @@ public sealed class SampleProjectSplitTests
         Assert.Contains("if (info.reason === 'destroyed')", sharedHost, StringComparison.Ordinal);
         Assert.Contains("options.onDeviceDestroyed?.(info)", sharedHost, StringComparison.Ordinal);
         Assert.Contains("options.onDeviceLost?.(info)", sharedHost, StringComparison.Ordinal);
+        // The managed host never destroys its own device, so it must report one the browser destroyed.
+        Assert.Contains("onDeviceDestroyed: info => {", managedHost, StringComparison.Ordinal);
+        Assert.Contains("reportGpuStatus('WebGPU device destroyed'", managedHost, StringComparison.Ordinal);
         Assert.Contains("import('./progpu-browser-host.js')", nativeHost, StringComparison.Ordinal);
         Assert.Contains("host.installResponsiveCanvas(", nativeHost, StringComparison.Ordinal);
         Assert.Contains("host.requestProGpuWebGpuDevice({", nativeHost, StringComparison.Ordinal);
