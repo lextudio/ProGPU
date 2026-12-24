@@ -309,6 +309,10 @@ public sealed class SampleProjectSplitTests
         Assert.Contains("else reloadAfterDeviceLoss(detail);", managedHost, StringComparison.Ordinal);
         Assert.Contains("reloadAfterDeviceLoss(message.detail);", managedHost, StringComparison.Ordinal);
         Assert.DoesNotContain("location.reload(), 250);", managedHost, StringComparison.Ordinal);
+        // Pages rely on these titles: only the plain "WebGPU device lost" is followed by a reload.
+        Assert.Contains("reportGpuStatus('WebGPU device lost again'", managedHost, StringComparison.Ordinal);
+        Assert.Contains("reportGpuStatus('WebGPU device not restored'", managedHost, StringComparison.Ordinal);
+        Assert.Equal(1, managedHost.Split("reportGpuStatus('WebGPU device lost',").Length - 1);
         Assert.Contains("import('./progpu-browser-host.js')", nativeHost, StringComparison.Ordinal);
         Assert.Contains("host.installResponsiveCanvas(", nativeHost, StringComparison.Ordinal);
         Assert.Contains("host.requestProGpuWebGpuDevice({", nativeHost, StringComparison.Ordinal);
