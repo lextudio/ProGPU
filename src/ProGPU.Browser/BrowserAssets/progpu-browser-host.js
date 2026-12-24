@@ -4,8 +4,8 @@
 
 export function measurePhysicalCanvas(
   canvas, maximumScale = Number.POSITIVE_INFINITY) {
-  const scale = Math.max(1, Math.min(maximumScale,
-    Number(globalThis.devicePixelRatio) || 1));
+  // Below 1 when the page is zoomed out: the canvas has one pixel for each of the screen's then too.
+  const scale = Math.min(maximumScale, Number(globalThis.devicePixelRatio) || 1);
   const rect = canvas.getBoundingClientRect();
   return Object.freeze({
     width: Math.max(1, Math.round(rect.width * scale)),
