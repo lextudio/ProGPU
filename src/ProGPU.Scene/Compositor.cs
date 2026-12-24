@@ -15959,7 +15959,7 @@ CompilePathStroke:
             _activeLayerTextureOwners.Clear();
             _incrementalScenePages.Clear();
             _incrementalScenePageKeysByVisual.Clear();
-            _incrementalScenePageRejectedContentVersions.Clear();
+            _incrementalScenePageAdmissions.Clear();
             _incrementalScenePageBytes = 0;
             ClearIncrementalUploadShadows();
 
