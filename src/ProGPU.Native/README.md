@@ -1033,6 +1033,9 @@ copy:
 The Android output contains API-30 `arm64-v8a` and `x86_64` shared objects with
 static libc++ and no Dawn/WebGPU DSO dependency. The iOS output is a static
 XCFramework containing `ios-arm64` plus universal arm64/x64 simulator slices.
+`PROGPU_NATIVE_IOS_SIMULATOR_ARCHITECTURES=arm64` leaves the x64 simulator out, and
+`PROGPU_NATIVE_IOS_GENERATOR=Ninja` builds without the Xcode generator, so that
+`CMAKE_CXX_COMPILER_LAUNCHER` (ccache) takes effect.
 Both use immutable WebGPU headers at
 `01addc4ba8a2915a061b7095a6768b512071ab96`, verify their exported ABI, and are
 packaged by `ProGPU.Android` and `ProGPU.iOS` with the typed managed host. The

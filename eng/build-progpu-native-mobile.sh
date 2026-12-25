@@ -9,6 +9,10 @@ expected_headers_commit="01addc4ba8a2915a061b7095a6768b512071ab96"
 header_repository="https://github.com/webgpu-native/webgpu-headers.git"
 requested_platform="${1:-all}"
 mobile_parallelism="${PROGPU_NATIVE_MOBILE_PARALLELISM:-4}"
+# Ninja honors CMAKE_CXX_COMPILER_LAUNCHER (ccache), which the Xcode generator ignores.
+ios_generator="${PROGPU_NATIVE_IOS_GENERATOR:-Xcode}"
+# Architectures of the simulator slice: arm64, x86_64 or both.
+ios_simulator_architectures="${PROGPU_NATIVE_IOS_SIMULATOR_ARCHITECTURES:-arm64 x86_64}"
 
 case "${requested_platform}" in
   android|ios|all) ;;
@@ -22,6 +26,22 @@ if [[ ! "${mobile_parallelism}" =~ ^[1-9][0-9]*$ ]]; then
   echo "PROGPU_NATIVE_MOBILE_PARALLELISM must be a positive integer." >&2
   exit 2
 fi
+
+case "${ios_generator}" in
+  Xcode|Ninja) ;;
+  *)
+    echo "PROGPU_NATIVE_IOS_GENERATOR must be Xcode or Ninja." >&2
+    exit 2
+    ;;
+esac
+
+case "${ios_simulator_architectures}" in
+  arm64|x86_64|"arm64 x86_64") ;;
+  *)
+    echo "PROGPU_NATIVE_IOS_SIMULATOR_ARCHITECTURES must be 'arm64', 'x86_64' or 'arm64 x86_64'." >&2
+    exit 2
+    ;;
+esac
 
 for path in "${header_source}" "${build_root}" "${output_root}"; do
   case "${path}" in
@@ -207,7 +227,7 @@ build_ios_slice() {
   local sdk="$2"
   local architecture="$3"
   local build_dir="${build_root}/ios-${name}"
-  cmake "${configure_common[@]}" -B "${build_dir}" -G Xcode \
+  cmake "${configure_common[@]}" -B "${build_dir}" -G "${ios_generator}" \
     -DCMAKE_SYSTEM_NAME=iOS \
     -DCMAKE_OSX_SYSROOT="$(xcrun --sdk "${sdk}" --show-sdk-path)" \
     -DCMAKE_OSX_ARCHITECTURES="${architecture}" \
@@ -271,16 +291,20 @@ build_ios() {
     exit 1
   }
   local device_library
-  local simulator_arm64_library
-  local simulator_x64_library
+  local simulator_libraries=()
+  local simulator_architecture
+  local slice
+  local slices="ios-arm64"
   device_library="$(build_ios_slice device iphoneos arm64)"
-  simulator_arm64_library="$(build_ios_slice simulator-arm64 iphonesimulator arm64)"
-  simulator_x64_library="$(build_ios_slice simulator-x64 iphonesimulator x86_64)"
+  for simulator_architecture in ${ios_simulator_architectures}; do
+    slice="simulator-${simulator_architecture/x86_64/x64}"
+    simulator_libraries+=("$(build_ios_slice "${slice}" iphonesimulator "${simulator_architecture}")")
+    slices="${slices},ios${slice}"
+  done
   local simulator_library="${build_root}/ios-simulator/libprogpu_native_dawn.a"
   mkdir -p "$(dirname "${simulator_library}")"
   xcrun lipo -create \
-    "${simulator_arm64_library}" \
-    "${simulator_x64_library}" \
+    "${simulator_libraries[@]}" \
     -output "${simulator_library}"
   local device_symbols="${build_root}/ios-device/progpu-native-symbols.txt"
   xcrun nm -gU "${device_library}" > "${device_symbols}"
@@ -330,7 +354,7 @@ build_ios() {
   {
     printf 'headers-commit=%s\n' "${expected_headers_commit}"
     printf 'ios-deployment-target=15.0\n'
-    printf 'ios-slices=ios-arm64,iossimulator-arm64,iossimulator-x64\n'
+    printf 'ios-slices=%s\n' "${slices}"
     printf 'adapter=provider-resolved-dawn\n'
   } > "${output_root}/ios/BUILD-MANIFEST.txt"
 }
