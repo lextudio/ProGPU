@@ -46,6 +46,8 @@ public unsafe class GpuTexture : IDisposable
     private GpuTextureAlphaMode _alphaMode;
 
     public ulong Id { get; }
+    /// <summary>True when the native texture was imported: its owner may change the content without a new <see cref="Generation"/>.</summary>
+    public bool IsExternallyOwned => _externalOwner is not null;
     public WgpuContext Context => _context;
     public uint Generation { get; private set; }
     /// <summary>

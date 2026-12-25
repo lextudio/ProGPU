@@ -49,6 +49,31 @@ public unsafe class WgpuContext : IDisposable
     public Queue* Queue { get; private set; } = null;
     public Surface* Surface { get; private set; } = null;
     public TextureFormat SwapChainFormat { get; private set; } = TextureFormat.Bgra8Unorm;
+
+    private bool _surfaceAcceptsCopies;
+
+    /// <summary>
+    /// True when a texture can be copied to the window's surface texture
+    /// (<see cref="RequestSurfaceCopies"/> was called before the surface was configured).
+    /// </summary>
+    public bool SurfaceAcceptsCopies => _surfaceAcceptsCopies && _isSurfaceConfigured;
+
+    /// <summary>
+    /// Asks for a surface that textures can be copied to, from its next configuration on. Returns false where that is
+    /// not possible: only the native backends whose window surfaces take copies on every desktop driver have it.
+    /// </summary>
+    public bool RequestSurfaceCopies()
+    {
+        if (!_surfaceAcceptsCopies &&
+            BackendKind == WgpuBackendKind.SilkNative &&
+            AdapterBackendType is BackendType.Vulkan or BackendType.Metal or BackendType.D3D12 &&
+            (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()))
+        {
+            _surfaceAcceptsCopies = true;
+            _isSurfaceConfigured = false;
+        }
+        return _surfaceAcceptsCopies;
+    }
     public uint MaxSampledTexturesPerShaderStage { get; private set; } = 16;
     public uint MaxSamplersPerShaderStage { get; private set; } = 16;
     public uint MaxBindGroups { get; private set; } = 4;
@@ -2316,7 +2341,9 @@ public unsafe class WgpuContext : IDisposable
             NextInChain = &surfaceExtras.Chain,
             Device = Device,
             Format = swapChainFormat,
-            Usage = TextureUsage.RenderAttachment,
+            Usage = _surfaceAcceptsCopies
+                ? TextureUsage.RenderAttachment | TextureUsage.CopyDst
+                : TextureUsage.RenderAttachment,
             AlphaMode = alphaMode,
             PresentMode = presentMode,
             Width = width > 0 ? width : 1,

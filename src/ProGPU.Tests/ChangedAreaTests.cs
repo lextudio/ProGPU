@@ -1,0 +1,304 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Microsoft.UI.Xaml;
+using ProGPU.Backend;
+using ProGPU.Fonts.Inter;
+using ProGPU.Scene;
+using ProGPU.Tests.Headless;
+using ProGPU.Vector;
+using Silk.NET.WebGPU;
+using Xunit;
+
+namespace ProGPU.Tests;
+
+/// <summary>
+/// <see cref="Compositor.DrawChangedAreaOnly"/>: a frame drawn over the last one must equal, to the pixel, the frame a
+/// second compositor draws from nothing.
+/// </summary>
+public sealed class ChangedAreaTests
+{
+    private const uint Size = 320;
+    private static readonly CompositorOptions s_oneSample = new() { PrimarySampleCount = 1, EnableGpuHitTesting = false };
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(4, false)]
+    [InlineData(5, false)]
+    [InlineData(6, false)]
+    [InlineData(7, true)]
+    [InlineData(8, true)]
+    public void RandomChangesGiveTheSamePictureAsWholeFrames(int seed, bool effects)
+    {
+        using var kept = new HeadlessWindow(Size, Size, s_oneSample);
+        using var whole = new HeadlessWindow(Size, Size, s_oneSample);
+        kept.Compositor.DrawChangedAreaOnly = true;
+        // Not opaque: what is left of the last frame would shine through.
+        kept.Compositor.ClearColor = whole.Compositor.ClearColor = new Vector4(0.1f, 0.2f, 0.3f, 0.5f);
+        using var texture = new SharedImage(kept, whole);
+
+        var random = new Random(seed);
+        List<Item> items = Enumerable.Range(0, 14).Select(_ => NewItem(random)).ToList();
+        if (effects)
+        {
+            items.Add(NewItem(random) with { Kind = EffectKind });
+        }
+        int partial = 0;
+        for (int step = 0; step < 60; step++)
+        {
+            string change = Change(random, items, texture);
+            kept.Content = new Drawing(items, texture.First);
+            whole.Content = new Drawing(items, texture.Second);
+            kept.Render();
+            whole.Render();
+            if (kept.Compositor.LastChangedArea != null)
+            {
+                partial++;
+            }
+            AssertSame(whole.ReadPixels(), kept.ReadPixels(), $"seed {seed}, step {step}, {change}, area {kept.Compositor.LastChangedArea}");
+        }
+        // An effect counts as changed in every compiled frame, and this one covers the window.
+        Assert.True(effects || partial > 30, $"Only {partial} of 60 frames were drawn in part.");
+    }
+
+    [Fact]
+    public void AFrameWithoutChangesDrawsNothing()
+    {
+        using var window = NewWindow([new Item(1, new Vector2(20, 20), 40, Vector4.One, 2)]);
+        Assert.Null(window.Compositor.LastChangedArea);
+        window.Render();
+        Assert.True(window.Compositor.LastChangedArea is { IsEmpty: true });
+    }
+
+    [Fact]
+    public void ASmallChangeDrawsOnlyItsTiles()
+    {
+        List<Item> items = [new Item(0, new Vector2(0, 0), 300, new Vector4(0, 0, 1, 1), 1), new Item(0, new Vector2(100, 100), 10, Vector4.One, 1)];
+        using var window = NewWindow(items);
+        items[1] = items[1] with { Color = new Vector4(1, 0, 0, 1) };
+        window.Content = new Drawing(items, null);
+        window.Render();
+        Assert.Equal(new ChangedPixelArea(96, 96, 32, 32), window.Compositor.LastChangedArea);
+    }
+
+    [Fact]
+    public void TwoShapesThatChangePlacesInTheOrderAreDrawnAgain()
+    {
+        List<Item> items = [
+            new Item(0, new Vector2(40, 40), 30, new Vector4(1, 0, 0, 1), 1),
+            new Item(0, new Vector2(50, 50), 30, new Vector4(0, 1, 0, 1), 1)];
+        using var window = NewWindow(items);
+        items.Reverse();
+        window.Content = new Drawing(items, null);
+        window.Render();
+        Assert.True(window.Compositor.LastChangedArea is { IsEmpty: false });
+        byte[] pixels = window.ReadPixels();
+        int middle = (int)(60 * Size + 60) * 4;
+        Assert.Equal((255, 0), (pixels[middle], pixels[middle + 1]));
+    }
+
+    [Fact]
+    public void AForgottenTargetAndAnotherClearColorAreDrawnWhole()
+    {
+        using var window = NewWindow([new Item(1, new Vector2(20, 20), 40, Vector4.One, 2)]);
+        window.Compositor.ForgetChangedArea();
+        window.Render();
+        Assert.Null(window.Compositor.LastChangedArea);
+        window.Compositor.ClearColor = new Vector4(1, 0, 0, 1);
+        window.Render();
+        Assert.Null(window.Compositor.LastChangedArea);
+        window.Render();
+        Assert.True(window.Compositor.LastChangedArea is { IsEmpty: true });
+    }
+
+    [Fact]
+    public void FourSamplesAreAlwaysDrawnWhole()
+    {
+        using var window = new HeadlessWindow(Size, Size, s_oneSample with { PrimarySampleCount = 4 });
+        window.Compositor.DrawChangedAreaOnly = true;
+        window.Content = new Drawing([new Item(1, new Vector2(20, 20), 40, Vector4.One, 2)], null);
+        window.Render();
+        window.Render();
+        Assert.Null(window.Compositor.LastChangedArea);
+    }
+
+    private static HeadlessWindow NewWindow(List<Item> items)
+    {
+        var window = new HeadlessWindow(Size, Size, s_oneSample);
+        window.Compositor.DrawChangedAreaOnly = true;
+        window.Content = new Drawing(items, null);
+        window.Render();
+        return window;
+    }
+
+    private static void AssertSame(byte[] expected, byte[] actual, string context)
+    {
+        if (expected.AsSpan().SequenceEqual(actual))
+        {
+            return;
+        }
+        int first = expected.AsSpan().CommonPrefixLength(actual) / 4;
+        int count = 0;
+        for (int index = 0; index < expected.Length; index += 4)
+        {
+            count += expected.AsSpan(index, 4).SequenceEqual(actual.AsSpan(index, 4)) ? 0 : 1;
+        }
+        Assert.Fail($"{context}: {count} pixels differ, the first at {first % Size},{first / Size}.");
+    }
+
+    private sealed record Item(int Kind, Vector2 Position, float Extent, Vector4 Color, float Thickness, float Opacity = 1);
+
+    private const int EffectKind = 17;
+
+    private static Item NewItem(Random random) => new(
+        random.Next(EffectKind),
+        new Vector2(random.NextSingle() * 260, random.NextSingle() * 260),
+        10 + random.NextSingle() * 60,
+        new Vector4(random.NextSingle(), random.NextSingle(), random.NextSingle(), 0.4f + random.NextSingle() * 0.6f),
+        random.Next(4) == 0 ? Pen.HairlineThickness : 1 + random.NextSingle() * 9,
+        random.Next(3) == 0 ? 0.5f : 1);
+
+    private static string Change(Random random, List<Item> items, SharedImage texture)
+    {
+        int index = random.Next(items.Count);
+        switch (random.Next(8))
+        {
+            case 0:
+                items.Insert(index, NewItem(random));
+                return "insert";
+            case 1 when items.Count > 8:
+                items.RemoveAt(index);
+                return "remove";
+            case 2:
+                (items[0], items[index]) = (items[index], items[0]);
+                return "reorder";
+            case 3:
+                items[index] = items[index] with { Color = new Vector4(random.NextSingle(), 0.5f, 0.5f, 1) };
+                return $"color of kind {items[index].Kind}";
+            case 4:
+                texture.Write((byte)random.Next(256));
+                return "image content";
+            case 5:
+                return "nothing";
+            default:
+                items[index] = items[index] with { Position = items[index].Position + new Vector2(random.NextSingle() * 8 - 4, random.NextSingle() * 8 - 4) };
+                return $"move of kind {items[index].Kind}";
+        }
+    }
+
+    /// <summary>One image on the device of each window: written with the same content.</summary>
+    private sealed class SharedImage : IDisposable
+    {
+        public SharedImage(HeadlessWindow first, HeadlessWindow second)
+        {
+            First = New(first);
+            Second = New(second);
+            Write(80);
+        }
+
+        public GpuTexture First { get; }
+        public GpuTexture Second { get; }
+
+        private static GpuTexture New(HeadlessWindow window) => new(
+            window.Context, 4, 4, TextureFormat.Rgba8Unorm, TextureUsage.TextureBinding | TextureUsage.CopyDst, "Changed area test image");
+
+        public void Write(byte value)
+        {
+            byte[] pixels = Enumerable.Range(0, 64).Select(index => index % 4 == 3 ? (byte)255 : (byte)(value + index)).ToArray();
+            First.WritePixels<byte>(pixels);
+            Second.WritePixels<byte>(pixels);
+        }
+
+        public void Dispose()
+        {
+            First.Dispose();
+            Second.Dispose();
+        }
+    }
+
+    private sealed class Drawing : FrameworkElement
+    {
+        private readonly List<Item> _items;
+        private readonly GpuTexture? _texture;
+
+        public Drawing(List<Item> items, GpuTexture? texture)
+        {
+            _items = [.. items.Where(item => item.Kind != EffectKind)];
+            _texture = texture;
+            foreach (Item item in items.Where(item => item.Kind == EffectKind))
+            {
+                AddChild(new Drawing([item with { Kind = 1 }], texture)
+                {
+                    Effect = new BlurEffect { BlurRadius = 4 }
+                });
+            }
+        }
+
+        public override void OnRender(DrawingContext context)
+        {
+            foreach (Item item in _items)
+            {
+                Draw(context, item);
+            }
+        }
+
+        private void Draw(DrawingContext context, Item item)
+        {
+            var brush = new SolidColorBrush(item.Color) { Opacity = item.Opacity };
+            var pen = new Pen(brush, item.Thickness);
+            Vector2 p = item.Position;
+            float e = item.Extent;
+            var rect = new Rect(p.X, p.Y, e, e * 0.7f);
+            switch (item.Kind)
+            {
+                case 0: context.DrawRectangle(brush, null, rect); break;
+                case 1: context.DrawRoundedRectangle(brush, pen, rect, 6); break;
+                case 2: context.DrawEllipse(brush, pen, p + new Vector2(e / 2), e / 2, e / 3); break;
+                case 3: context.DrawLine(pen, p, p + new Vector2(e, e * 0.3f)); break;
+                case 4: context.DrawQuadraticBezier(pen, p, p + new Vector2(e, 0), p + new Vector2(e, e)); break;
+                case 5: context.DrawCubicBezier(pen, p, p + new Vector2(e, 0), p + new Vector2(0, e), p + new Vector2(e, e)); break;
+                case 6: context.DrawPolyline(pen, [p, p + new Vector2(e, e * 0.2f), p + new Vector2(0, e * 0.4f), p + new Vector2(e, e)]); break;
+                case 7:
+                    context.DrawRectangle(new LinearGradientBrush(new Vector2(rect.X, rect.Y), new Vector2(rect.X + e, rect.Y),
+                        [new GradientStop(item.Color, 0), new GradientStop(Vector4.One, 1)]), null, rect);
+                    break;
+                case 8:
+                    context.DrawRectangle(new LinearGradientBrush(new Vector2(rect.X, rect.Y), new Vector2(rect.X + e, rect.Y),
+                        [.. Enumerable.Range(0, 12).Select(index => new GradientStop(item.Color * (index % 2 == 0 ? 1 : 0.5f), index / 11f))]), null, rect);
+                    break;
+                case 9:
+                case 10:
+                    context.DrawText("Changed " + (int)e, InterFontFamily.Regular, 8 + e / 5, brush, p, isItalic: item.Kind == 10);
+                    break;
+                case 11: context.DrawPath(brush, item.Thickness > 0 ? pen : null, Path($"M {p.X} {p.Y} L {p.X + e} {p.Y + e} L {p.X} {p.Y + e} Z")); break;
+                case 12: context.DrawPath(brush, null, Path($"M {p.X} {p.Y} C {p.X + e} {p.Y} {p.X} {p.Y + e} {p.X + e} {p.Y + e} Z")); break;
+                case 13:
+                    context.PushClip(new Rect(p.X, p.Y, e / 2, e / 2));
+                    context.DrawEllipse(brush, null, p + new Vector2(e / 2), e / 2, e / 2);
+                    context.PopClip();
+                    break;
+                case 14:
+                    if (_texture != null)
+                    {
+                        context.DrawTexture(_texture, rect);
+                    }
+                    break;
+                case 15:
+                    pen.DashArray = [2, 1];
+                    pen.StartLineCap = pen.EndLineCap = PenLineCap.Round;
+                    context.DrawLine(pen, p, p + new Vector2(e, e));
+                    break;
+                case 16:
+                    context.PushGeometryClip(Path($"M {p.X} {p.Y} L {p.X + e} {p.Y} L {p.X} {p.Y + e} Z"));
+                    context.DrawRectangle(brush, null, rect);
+                    context.PopGeometryClip();
+                    break;
+            }
+        }
+
+        private static PathGeometry Path(FormattableString data) => PathGeometry.Parse(FormattableString.Invariant(data));
+    }
+}

@@ -3983,6 +3983,14 @@ SceneStateUploadComplete:
         // Run mask render passes first!
         ExecuteMaskRenderPasses(encoder);
 
+        _primaryPassArea = DrawChangedAreaOnly ? FindChangedArea(reuseCompiledScene, wavefrontEnabled) : null;
+        _changedAreaTilesPending = _changedAreaTilesValid;
+        if (DrawChangedAreaOnly)
+        {
+            LastChangedArea = _primaryPassArea;
+            _changedAreaTilesValid = false; // a frame that fails before it is submitted leaves nothing to compare with
+        }
+
         var bgColor = ClearColor;
         var colorAttachment = new RenderPassColorAttachment
         {
@@ -3997,7 +4005,7 @@ SceneStateUploadComplete:
                     : targetView
                 : null,
             // A multisampled target is always cleared and discarded, as its transient attachment requires (GetMsaaTextureUsage).
-            LoadOp = PreserveTarget && Options.PrimarySampleCount <= 1 && !(wavefrontEnabled && _wavefrontColorTexture != null)
+            LoadOp = (PreserveTarget || _primaryPassArea.HasValue) && Options.PrimarySampleCount <= 1 && !(wavefrontEnabled && _wavefrontColorTexture != null)
                 ? LoadOp.Load
                 : LoadOp.Clear,
             StoreOp = Options.PrimarySampleCount > 1 ? StoreOp.Discard : StoreOp.Store,
@@ -4022,7 +4030,18 @@ SceneStateUploadComplete:
         RenderPipeline* currentTexturePipeline = null;
 
         var drawCallCount = _drawCalls.Count;
-        if (_compiledRenderBundle != null && !DamageRect.HasValue)
+        if (_primaryPassArea is { } changedArea)
+        {
+            if (changedArea.IsEmpty)
+            {
+                drawCallCount = 0;
+            }
+            else
+            {
+                ClearPrimaryPassArea(pass, changedArea);
+            }
+        }
+        if (_compiledRenderBundle != null && !DamageRect.HasValue && !_primaryPassArea.HasValue)
         {
             _context.Api.RenderPassEncoderSetScissorRect(
                 pass,
@@ -4340,6 +4359,7 @@ SceneStateUploadComplete:
             RestorePreparedExtensionDrawCalls(
                 preparedExtensionDrawCallRestoreStart);
             preparedExtensionDrawCallRestoreStart = -1;
+            _primaryPassArea = null;
             if (glyphBatchActive)
             {
                 glyphBatchActive = false;
@@ -4355,6 +4375,10 @@ SceneStateUploadComplete:
 
         _context.Submit(1, &cmdBuffer);
         RecallSubmittedSceneUpload();
+        if (DrawChangedAreaOnly)
+        {
+            _changedAreaTilesValid = _changedAreaTilesPending;
+        }
 
         _context.Api.CommandBufferRelease(cmdBuffer);
         _context.Api.CommandEncoderRelease(encoder);
@@ -16007,6 +16031,7 @@ CompilePathStroke:
             _rasterPresentationTexture = null;
 
             _uniformBuffer.Dispose();
+            DisposeChangedArea();
             _brushesStorageBuffer.Dispose();
             _textStylesStorageBuffer.Dispose();
             DisposeHintedGlyphPaintResources();
@@ -17269,11 +17294,30 @@ CompilePathStroke:
                 return false;
             }
 
-            _context.Api.RenderPassEncoderSetScissorRect(pass, sx, sy, sw, sh);
-            return true;
+            return SetDrawCallScissor(pass, sx, sy, sw, sh, useRenderTargetViewport);
         }
 
-        _context.Api.RenderPassEncoderSetScissorRect(pass, viewportX, viewportY, targetWidth, targetHeight);
+        return SetDrawCallScissor(pass, viewportX, viewportY, targetWidth, targetHeight, useRenderTargetViewport);
+    }
+
+    private unsafe bool SetDrawCallScissor(
+        RenderPassEncoder* pass, uint x, uint y, uint width, uint height, bool useRenderTargetViewport)
+    {
+        // In whole pixels, after the clip was rounded, so the area holds exactly what a whole frame would.
+        if (useRenderTargetViewport && _primaryPassArea is { } area)
+        {
+            uint right = Math.Min(x + width, area.X + area.Width);
+            uint bottom = Math.Min(y + height, area.Y + area.Height);
+            x = Math.Max(x, area.X);
+            y = Math.Max(y, area.Y);
+            if (right <= x || bottom <= y)
+            {
+                return false;
+            }
+            width = right - x;
+            height = bottom - y;
+        }
+        _context.Api.RenderPassEncoderSetScissorRect(pass, x, y, width, height);
         return true;
     }
 
