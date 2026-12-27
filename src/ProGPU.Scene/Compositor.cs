@@ -15821,6 +15821,7 @@ CompilePathStroke:
         uint vecCount = (uint)_vectorIndicesList.Count - _pendingVectorStart;
         if (vecCount > 0)
         {
+            if (!isSolidRect && !isSolidRounded) NoteVectorFeatures(_pendingVectorStart, vecCount);
             _drawCalls.Add(new CompositorDrawCall
             {
                 Type = DrawCallType.Vector,
@@ -22100,8 +22101,10 @@ CompilePathStroke:
         return hasMask ? entryPoint : $"{entryPoint}_unmasked";
     }
 
-    private static byte GetVectorPipelineKind(in CompositorDrawCall drawCall) =>
-        drawCall.IsSolidRounded ? (byte)2 : drawCall.IsSolidRect ? (byte)1 : (byte)0;
+    // 0 is the whole general shader, which static buffers and extensions draw with, too.
+    private byte GetVectorPipelineKind(in CompositorDrawCall drawCall) =>
+        drawCall.IsSolidRounded ? (byte)2 : drawCall.IsSolidRect ? (byte)1 :
+        GetVectorShaderFeatures() is var features && features != VectorShaderFeatures.All ? (byte)(3 + (byte)features) : (byte)0;
 
     private RenderPipeline* GetSolidRectPipeline(
         GpuBlendMode blendMode,
@@ -22332,7 +22335,8 @@ CompilePathStroke:
                 drawCall.BlendMode,
                 isOffscreen,
                 overrideFormat: overrideFormat,
-                hasMask: hasMask)
+                hasMask: hasMask,
+                vectorFeatures: GetVectorShaderFeatures())
         };
     }
 
@@ -22358,12 +22362,13 @@ CompilePathStroke:
         bool isOffscreen,
         TextureFormat? overrideFormat = null,
         GpuTextureAlphaMode textureAlphaMode = GpuTextureAlphaMode.Premultiplied,
-        bool hasMask = true)
+        bool hasMask = true,
+        VectorShaderFeatures vectorFeatures = VectorShaderFeatures.All)
     {
         isOffscreen = RequiresSeparateOffscreenPipeline(isOffscreen, type);
         var key = new PipelineSelectionKey(
             type,
-            0,
+            vectorFeatures == VectorShaderFeatures.All ? (byte)0 : (byte)(3 + (byte)vectorFeatures),
             blendMode,
             isOffscreen,
             overrideFormat,
@@ -22380,7 +22385,8 @@ CompilePathStroke:
             isOffscreen,
             overrideFormat,
             textureAlphaMode,
-            hasMask);
+            hasMask,
+            vectorFeatures: vectorFeatures);
         _selectedPipelines[key] = (nint)pipeline;
         return pipeline;
     }
@@ -22408,7 +22414,8 @@ CompilePathStroke:
         TextureFormat? overrideFormat,
         GpuTextureAlphaMode textureAlphaMode,
         bool hasMask,
-        string? textChannelEntryPoint = null)
+        string? textChannelEntryPoint = null,
+        VectorShaderFeatures vectorFeatures = VectorShaderFeatures.All)
     {
         uint sampleCount = isOffscreen ? 1u : Options.PrimarySampleCount;
 
@@ -22428,7 +22435,7 @@ CompilePathStroke:
                 }
             }
 
-            if (type == DrawCallType.Vector && !hasMask)
+            if (type == DrawCallType.Vector && !hasMask && vectorFeatures == VectorShaderFeatures.All)
             {
                 var cachedPipeline = isOffscreen
                     ? _vectorPipelineOffscreen
@@ -22521,8 +22528,9 @@ CompilePathStroke:
             type == DrawCallType.Texture && !hasMask && !writesMaskTarget;
         if (type == DrawCallType.Vector)
         {
-            baseName = isOffscreen ? "Vector_Offscreen" : "Vector";
-            shaderModule = _pipelineCache.GetOrCreateShader("Vector", Shaders.VectorShader, "VectorShader");
+            string shaderKey = VectorShaderVariants.GetKey(vectorFeatures);
+            baseName = isOffscreen ? $"{shaderKey}_Offscreen" : shaderKey;
+            shaderModule = _pipelineCache.GetOrCreateShader(shaderKey, VectorShaderVariants.GetSource(vectorFeatures), "VectorShader");
             pipelineLayout = isOffscreen ? _vectorPipelineLayoutOffscreen : _vectorPipelineLayout;
         }
         else if (type == DrawCallType.Texture)
