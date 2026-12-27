@@ -174,6 +174,7 @@ public sealed class CocoaAccessibilityTests
         Assert.True(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.PopUpButton)));
         Assert.True(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.ComboBox)));
         Assert.True(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.TabItem)));
+        Assert.True(CocoaAccessibilityPolicy.IsPressable(Node(CocoaAccessibilityRole.Link)));
         Assert.True(CocoaAccessibilityPolicy.IsShowMenu(Node(CocoaAccessibilityRole.ComboBox)));
         Assert.True(CocoaAccessibilityPolicy.IsShowMenu(Node(CocoaAccessibilityRole.PopUpButton)));
         Assert.False(CocoaAccessibilityPolicy.IsShowMenu(Node(CocoaAccessibilityRole.Button)));

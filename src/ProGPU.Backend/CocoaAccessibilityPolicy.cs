@@ -10,7 +10,7 @@ internal static class CocoaAccessibilityPolicy
     internal static bool IsPressable(in CocoaAccessibilityNode node) =>
         node.Enabled && node.Role is CocoaAccessibilityRole.Button
             or CocoaAccessibilityRole.CheckBox or CocoaAccessibilityRole.RadioButton
-            or CocoaAccessibilityRole.TabItem
+            or CocoaAccessibilityRole.TabItem or CocoaAccessibilityRole.Link
             or CocoaAccessibilityRole.DisclosureTriangle or CocoaAccessibilityRole.MenuItem
             or CocoaAccessibilityRole.PopUpButton or CocoaAccessibilityRole.ComboBox;
 
