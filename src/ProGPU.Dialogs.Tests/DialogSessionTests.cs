@@ -254,6 +254,26 @@ public sealed class DialogSessionTests
     }
 
     [Fact]
+    public void TheOptionsEndBeforeTheButtonsBesideThem()
+    {
+        // The frame of the focus and the clicks follow these bounds.
+        var expander = new DialogExpander("Details") { CollapsedButtonText = "Show" };
+        var check = new DialogCheckBox("Do not ask again");
+        var page = new DialogPage
+        {
+            Text = string.Join(' ', Enumerable.Repeat("A long text that makes the dialog wide.", 6)),
+            Expander = expander,
+            Verification = check,
+            Buttons = { new DialogButton(DialogCommand.OK), new DialogButton(DialogCommand.Cancel) },
+        };
+        using DialogSession session = Show(page);
+        float buttons = Find(session, page.Buttons[0]).Bounds.X;
+        Assert.InRange(Find(session, expander).Bounds.Right, 0, buttons);
+        Assert.InRange(Find(session, check).Bounds.Right, 0, buttons);
+        Assert.True(Find(session, expander).Bounds.Right < Find(session, check).Bounds.Right);
+    }
+
+    [Fact]
     public void ANarrowScreenStacksTheButtonsAndNothingIsOutside()
     {
         var page = new DialogPage

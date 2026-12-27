@@ -336,7 +336,8 @@ internal sealed class DialogLayout
         float textX = x + CheckSize + 8;
         DialogTextBlock block = AddText(DialogTextKind.ElementText, text, _theme.Font, _theme.FontSize, textX, y + 4,
             MathF.Max(20, width - CheckSize - 8), inViewport, element: element, keyIndex: key);
-        float textWidth = MathF.Min(block.Box.Width, MathF.Ceiling(block.Layout.MeasuredSize.X) + 4);
+        // The layout of the block reports the width it may use, not the width of its text.
+        float textWidth = MathF.Min(block.Box.Width, MeasureText(text, _theme.Font, _theme.FontSize) + 4);
         element.Bounds = new Rect(x, y, textX + textWidth - x, MathF.Max(24, block.Box.Height + 8));
         Elements.Add(element);
         return element.Bounds.Bottom;
