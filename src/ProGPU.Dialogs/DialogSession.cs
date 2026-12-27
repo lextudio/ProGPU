@@ -52,6 +52,7 @@ public sealed class DialogSession : IDisposable
     private DialogElement? _pressed;
     private bool _pressedByKey;
     private float? _thumbGrip;
+    private float? _panGrip;
     private float _scroll;
     private bool _created;
     private bool _disposed;
@@ -302,6 +303,11 @@ public sealed class DialogSession : IDisposable
             if (room > 0) SetScroll((point.Y - grip - track.Y) / room * Layout.MaximumScroll);
             return;
         }
+        if (_panGrip is { } held)
+        {
+            SetScroll(held - point.Y);
+            return;
+        }
         DialogElement? hot = HitTest(point);
         if (hot is null ? _hot is null : hot.IsSame(_hot)) return;
         _hot = hot;
@@ -316,7 +322,8 @@ public sealed class DialogSession : IDisposable
     }
 
     /// <summary>The main button or a finger goes down.</summary>
-    public void PointerDown(Vector2 point)
+    /// <param name="isTouch">A finger that goes down beside the elements of a long text moves the text.</param>
+    public void PointerDown(Vector2 point, bool isTouch = false)
     {
         if (!IsOpen) return;
         if (Layout.MaximumScroll > 0 && GetScrollTrack() is var track && point.X >= track.X - 4 && track.Contains(point with { X = track.X }))
@@ -327,6 +334,7 @@ public sealed class DialogSession : IDisposable
             return;
         }
         PointerMove(point);
+        if (_hot is null && isTouch && Layout.MaximumScroll > 0 && Layout.Viewport.Contains(point)) _panGrip = point.Y + _scroll;
         if (_hot is null || !_hot.Enabled) return;
         _pressed = _hot;
         _pressedByKey = false;
@@ -336,9 +344,9 @@ public sealed class DialogSession : IDisposable
 
     public void PointerUp(Vector2 point)
     {
-        if (_thumbGrip is not null)
+        if (_thumbGrip is not null || _panGrip is not null)
         {
-            _thumbGrip = null;
+            _thumbGrip = _panGrip = null;
             return;
         }
         PointerMove(point);
@@ -352,7 +360,7 @@ public sealed class DialogSession : IDisposable
     /// <summary>The pointer or the keyboard went to another window: nothing stays pressed.</summary>
     public void CancelInput()
     {
-        _thumbGrip = null;
+        _thumbGrip = _panGrip = null;
         if (_pressed is not null) ReleasePress();
         PointerLeave();
     }
@@ -461,6 +469,18 @@ public sealed class DialogSession : IDisposable
         DialogElement element = Layout.Elements[elementId];
         SetFocus(element);
         Activate(element);
+        return true;
+    }
+
+    /// <summary>Gives an element the focus, for a screen reader. False if it cannot have it.</summary>
+    public bool SetFocus(int elementId)
+    {
+        if (!IsOpen || (uint)elementId >= (uint)Layout.Elements.Count || !Layout.Elements[elementId].Enabled) return false;
+        DialogElement element = Layout.Elements[elementId];
+        if (IsFocused(element)) return true;
+        ShowsFocus = true;
+        SetFocus(element);
+        Invalidate();
         return true;
     }
 

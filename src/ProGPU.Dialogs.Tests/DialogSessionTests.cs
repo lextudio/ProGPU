@@ -206,6 +206,32 @@ public sealed class DialogSessionTests
         session.PointerMove(new Vector2(thumb.X + 2, -50));
         session.PointerUp(new Vector2(thumb.X + 2, -50));
         Assert.Equal(0, session.Scroll);
+
+        // A finger holds the text itself; the mouse does not.
+        session.PointerDown(new Vector2(100, 150));
+        session.PointerMove(new Vector2(100, 50));
+        Assert.Equal(0, session.Scroll);
+        session.PointerUp(new Vector2(100, 50));
+        session.PointerDown(new Vector2(100, 150), isTouch: true);
+        session.PointerMove(new Vector2(100, 50));
+        session.PointerUp(new Vector2(100, 50));
+        Assert.Equal(100, session.Scroll);
+        session.PointerMove(new Vector2(100, 10));
+        Assert.Equal(100, session.Scroll);
+    }
+
+    [Fact]
+    public void AScreenReaderGivesAButtonTheFocus()
+    {
+        DialogPage page = MessageBoxPage.Create("Text", buttons: MessageBoxButtonSet.YesNo);
+        using DialogSession session = Show(page);
+        DialogSemanticNode no = session.GetSemantics().Last();
+        Assert.False(no.State.HasFlag(DialogSemanticState.Focused));
+        Assert.True(session.SetFocus(no.Id));
+        Assert.True(session.GetSemantics().Last().State.HasFlag(DialogSemanticState.Focused));
+        Assert.False(session.SetFocus(-1));
+        session.KeyDown(DialogKey.Enter);
+        Assert.Equal(DialogCommand.No, session.Result!.Command);
     }
 
     [Theory]
