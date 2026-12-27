@@ -1630,7 +1630,10 @@ public unsafe class WgpuContext : IDisposable
             {
                 if (s_desktopWebGpuLibrary == 0)
                 {
-                    s_desktopWebGpuLibrary = LoadDesktopWebGpuLibrary();
+                    nint library = LoadDesktopWebGpuLibrary();
+                    if (OperatingSystem.IsWindows())
+                        D3DCompileCache.Install(library);
+                    s_desktopWebGpuLibrary = library;
                 }
             }
         }

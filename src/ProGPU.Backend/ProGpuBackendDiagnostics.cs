@@ -36,6 +36,14 @@ internal static class ProGpuBackendDiagnostics
         return Stopwatch.GetTimestamp();
     }
 
+    /// <summary>Whether a shader came from <see cref="ShaderDiskCache"/> or from the compiler, and how long that took.</summary>
+    public static void ShaderTranslated(long started, bool cached, int sourceLength)
+    {
+        if (IsEnabled)
+            Console.WriteLine(FormattableString.Invariant(
+                $"[SHADER] cached={cached}; source={sourceLength}; wallMs={Stopwatch.GetElapsedTime(started).TotalMilliseconds:0.000}"));
+    }
+
     public static void EndPipelineCreation(long? started, string kind, string key, bool returned, bool hasHandle)
     {
         if (!started.HasValue)
