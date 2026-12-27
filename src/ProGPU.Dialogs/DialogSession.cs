@@ -182,7 +182,11 @@ public sealed class DialogSession : IDisposable
     {
         if (!IsOpen) return true;
         if (GetCloseButton() is { } button) Click(button);
-        else if (Page.AllowCancel && !HasCancelButton) Close(new DialogButton(DialogCommand.Cancel));
+        else if (Page.AllowCancel && !HasCancelButton)
+        {
+            int navigations = _navigations;
+            if (Page.RaiseCancelling() && IsOpen && navigations == _navigations) Close(new DialogButton(DialogCommand.Cancel));
+        }
         return !IsOpen;
     }
 
@@ -542,9 +546,13 @@ public sealed class DialogSession : IDisposable
 
     private void Invalidate() => Invalidated?.Invoke(this, EventArgs.Empty);
 
-    private void Close(DialogButton button)
+    /// <summary>Ends the dialog with an answer and without a click, for a program that closes it itself.</summary>
+    /// <param name="result">Becomes <see cref="Result"/>. It does not have to be a button of the page.</param>
+    public void Close(DialogButton result)
     {
-        Result = button;
+        ArgumentNullException.ThrowIfNull(result);
+        if (!IsOpen) return;
+        Result = result;
         End();
     }
 

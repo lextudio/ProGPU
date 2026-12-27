@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 
 namespace ProGPU.Dialogs;
 
@@ -298,6 +299,11 @@ public sealed class DialogPage
 
     public event EventHandler? HelpRequest;
 
+    /// <summary>
+    /// The user cancels a page with <see cref="AllowCancel"/> that has no Cancel button to click. A handler can keep it open.
+    /// </summary>
+    public event EventHandler<CancelEventArgs>? Cancelling;
+
     public event EventHandler<DialogLinkClickedEventArgs>? LinkClicked;
 
     /// <summary>Raised for each change; true when the change can move or resize something.</summary>
@@ -331,6 +337,13 @@ public sealed class DialogPage
     internal void RaiseDestroyed() => Destroyed?.Invoke(this, EventArgs.Empty);
 
     internal void RaiseHelpRequest() => HelpRequest?.Invoke(this, EventArgs.Empty);
+
+    internal bool RaiseCancelling()
+    {
+        var args = new CancelEventArgs();
+        Cancelling?.Invoke(this, args);
+        return !args.Cancel;
+    }
 
     internal void RaiseLinkClicked(string href) => LinkClicked?.Invoke(this, new DialogLinkClickedEventArgs(href));
 

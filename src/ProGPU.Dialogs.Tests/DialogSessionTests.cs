@@ -393,4 +393,27 @@ public sealed class DialogSessionTests
             public void Close() => host.Calls.Add("close");
         }
     }
+
+    [Fact]
+    public void AProgramCanRefuseToCancelAndCanCloseByItself()
+    {
+        var page = new DialogPage { Text = "Text", AllowCancel = true };
+        page.Buttons.Add(new DialogButton("Go"));
+        bool refuse = true;
+        page.Cancelling += (_, args) => args.Cancel = refuse;
+        using (var session = new DialogSession(page, s_theme))
+        {
+            Assert.False(session.RequestClose());
+            Assert.True(session.IsOpen);
+            refuse = false;
+            Assert.True(session.RequestClose());
+            Assert.Equal(DialogCommand.Cancel, session.Result!.Command);
+        }
+
+        using var other = new DialogSession(page, s_theme);
+        var answer = new DialogButton("Other");
+        other.Close(answer);
+        other.Close(new DialogButton("Too late"));
+        Assert.Same(answer, other.Result);
+    }
 }
