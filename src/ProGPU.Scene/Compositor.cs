@@ -695,10 +695,70 @@ public unsafe partial class Compositor : IDisposable
         mode == TextRenderingMode.Grayscale &&
         _atlas.CanUseMaskProvider(font, glyphIdx, rasterFontSize);
 
+    // ClearType coverage is right for one opaque pixel grid only. Text on anything else (an offscreen layer, a window
+    // with a transparent background) is grayscale then; ProGPU's own ClearType keeps its original behavior.
+    private bool _targetNeedsGrayscaleText;
+
+    private bool SuppressesClearType => _suppressCachedClearType || _targetNeedsGrayscaleText;
+
+    private bool ProviderSupportsClearType =>
+        !GlyphAtlas.ForceBuiltInRasterizer && _atlas.MaskProvider is { SupportsClearType: true };
+
+    /// <summary>
+    /// Resolves the mode of a text command. True when its glyphs are to come from the provider's ClearType; the
+    /// command itself then says grayscale, which is what every glyph the provider declines gets.
+    /// </summary>
+    private bool ResolveTextRenderingMode(ref RenderCommand cmd)
+    {
+        bool provided = ProviderSupportsClearType;
+        TextRenderingMode mode = cmd.TextRenderingMode;
+        if (mode == TextRenderingMode.Auto)
+            mode = provided && _atlas.MaskProvider!.ClearTypeByDefault ? TextRenderingMode.ClearType : TextRenderingMode.Grayscale;
+        cmd.TextRenderingMode = ResolveCachedTextRenderingMode(mode, SuppressesClearType);
+        if (!provided || cmd.TextRenderingMode != TextRenderingMode.ClearType) return false;
+        cmd.TextRenderingMode = TextRenderingMode.Grayscale;
+        return ActiveCompilationContext == null &&
+            _activeBlendMode == GpuBlendMode.SrcOver &&
+            !cmd.IsBold && !cmd.IsItalic && !cmd.HasFontTransform &&
+            !cmd.UseLogicalGlyphAtlasResolution &&
+            cmd.TextHintingMode is not (TextHintingMode.Animated or TextHintingMode.IntegerPixel);
+    }
+
+    // Direct2D places ClearType glyphs at sixths of a pixel, where grayscale ones have quarters.
+    private bool TryPlaceClearTypeGlyph(
+        TtfFont font, ushort glyphIdx, float rasterFontSize, Vector2 transformedPosition, float dpiScale,
+        bool preferGlyphAtlas, out GlyphInfo info, ref Vector2 snappedLogicalPos)
+    {
+        Vector2 physical = transformedPosition * dpiScale;
+        float left = MathF.Floor(physical.X);
+        int sixth = (int)MathF.Floor((physical.X - left) * 6f + 0.5f);
+        if (sixth == 6)
+        {
+            sixth = 0;
+            left += 1f;
+        }
+        if (!_atlas.TryGetClearTypeGlyph(font, glyphIdx, rasterFontSize, (byte)sixth, preferGlyphAtlas, out info)) return false;
+        snappedLogicalPos = new Vector2(left, MathF.Round(physical.Y)) / dpiScale;
+        return true;
+    }
+
+    // The glyph must meet the pixels one to one.
+    private static bool KeepsGlyphPixels(in Matrix4x4 transform, float rasterFontSize, float fontSize, float dpiScale) =>
+        MathF.Abs(transform.M11 - transform.M22) < 0.0001f &&
+        MathF.Abs(rasterFontSize - fontSize * transform.M11 * dpiScale) < 0.001f;
+
+    private bool UsesDirectWriteGlyphs(TextRenderingMode mode) =>
+        mode == TextRenderingMode.Grayscale &&
+        !GlyphAtlas.ForceBuiltInRasterizer &&
+        _atlas.MaskProvider is { Encoding: GlyphMaskEncoding.DirectWriteGrayscale };
+
     private static GlyphCoverageTransfer ResolveGlyphCoverageTransfer(
         in GlyphInfo info,
         GlyphCoverageTransfer commandTransfer) =>
-        info.HasFinalCoverage ? FinalCoverageTransfer : commandTransfer;
+        info.HasFinalCoverage ? FinalCoverageTransfer :
+        info.HasClearTypeCoverage ? GlyphCoverageTransfer.DirectWriteClearType :
+        info.HasDirectWriteCoverage && commandTransfer == default ? GlyphCoverageTransfer.DirectWriteGrayscale :
+        commandTransfer;
 
     // Light text on a dark background gets its own provider mask. Only solid
     // brushes are classified; other brushes use the dark-ink mask.
@@ -743,7 +803,8 @@ public unsafe partial class Compositor : IDisposable
         float dpiScale,
         float rasterFontSize,
         bool isRotated,
-        TextHintingMode textHintingMode)
+        TextHintingMode textHintingMode,
+        bool quarterTiesRoundUp = false)
     {
         if (textHintingMode == TextHintingMode.IntegerPixel)
         {
@@ -764,7 +825,10 @@ public unsafe partial class Compositor : IDisposable
             float screenY = transformedPhysicalPosition.Y;
             float ipartX = MathF.Floor(screenX);
             float fpartX = screenX - ipartX;
-            int subpixelIndex = (int)MathF.Round(fpartX * 4f);
+            // Direct2D takes the next quarter at a tie; the original rounds a tie to the even one.
+            int subpixelIndex = quarterTiesRoundUp
+                ? (int)MathF.Floor(fpartX * 4f + 0.5f)
+                : (int)MathF.Round(fpartX * 4f);
             if (subpixelIndex == 4)
             {
                 subpixelIndex = 0;
@@ -1771,6 +1835,8 @@ public unsafe partial class Compositor : IDisposable
         public GpuTexture Source { get; }
 
         public bool? SuppressesClearType { get; set; }
+
+        public int GlyphProviderVersion { get; set; }
 
         public EffectCaptureFrame? CaptureFrame { get; set; }
 
@@ -3378,6 +3444,10 @@ public unsafe partial class Compositor : IDisposable
             (_wavefrontEngine ??= new WavefrontVectorEngine(_context)).BeginFrame();
         }
 
+        bool needsGrayscaleText = ProviderSupportsClearType && ClearColor.W < 1f;
+        if (needsGrayscaleText != _targetNeedsGrayscaleText) _compiledSceneReusable = false;
+        _targetNeedsGrayscaleText = needsGrayscaleText;
+
         _currentWidth = width;
         _currentHeight = height;
         _currentDpiScale = _explicitDpiScale ?? 1.0f;
@@ -4148,7 +4218,18 @@ SceneStateUploadComplete:
                 var textVertexOffset = (ulong)dc.IndexStart * GlyphInstanceStride;
                 var textVertexSize = (ulong)dc.IndexCount * GlyphInstanceStride;
                 _context.Api.RenderPassEncoderSetVertexBuffer(pass, 0, buffer, textVertexOffset, textVertexSize);
-                _context.Api.RenderPassEncoderDraw(pass, 6, dc.IndexCount, 0, 0);
+                if (DrawsTextByChannel(dc))
+                {
+                    for (int channel = 0; channel < 3; channel++)
+                    {
+                        _context.Api.RenderPassEncoderSetPipeline(pass, GetTextChannelPipeline(channel, hasMask));
+                        _context.Api.RenderPassEncoderDraw(pass, 6, dc.IndexCount, 0, 0);
+                    }
+                }
+                else
+                {
+                    _context.Api.RenderPassEncoderDraw(pass, 6, dc.IndexCount, 0, 0);
+                }
             }
             else if (dc.Type == DrawCallType.HintedGlyphPaint)
             {
@@ -14066,7 +14147,7 @@ CompilePathStroke:
         if (cmd.TextHintingMode == TextHintingMode.IntegerPixel)
             throw new NotSupportedException("Integer glyph raster origins require explicit positioned glyphs.");
 
-        cmd.TextRenderingMode = ResolveCachedTextRenderingMode(cmd.TextRenderingMode, _suppressCachedClearType);
+        bool clearType = ResolveTextRenderingMode(ref cmd);
         if (ActiveCompilationContext != null &&
             !ActiveCompilationContext.IsRecompiling &&
             ActiveCompilationContext.RetainedGlyphBuilder == null)
@@ -14180,6 +14261,7 @@ CompilePathStroke:
                          fontScaleX < 0f;
         var basisX = new Vector2(activeTransform.M11, activeTransform.M12);
         var basisY = new Vector2(activeTransform.M21, activeTransform.M22);
+        clearType = clearType && !isRotated && KeepsGlyphPixels(activeTransform, rasterFontSize, cmd.FontSize, dpiScale);
         int passCount = cmd.IsBold ? 2 : 1;
         float boldOffset = cmd.FontSize * 0.035f;
 
@@ -14286,7 +14368,8 @@ CompilePathStroke:
                 dpiScale,
                 rasterFontSize,
                 isRotated,
-                cmd.TextHintingMode);
+                cmd.TextHintingMode,
+                UsesDirectWriteGlyphs(cmd.TextRenderingMode));
 
             if (IsTextGlyphOutsideActiveClip(snappedLogicalPos, cmd.FontSize))
             {
@@ -14294,14 +14377,18 @@ CompilePathStroke:
             }
 
             SwitchBatch(BatchType.Text);
-            var info = _atlas.GetOrCreateGlyphByIndex(
-                glyphFont,
-                glyphIdx,
-                rasterFontSize,
-                subpixelX,
-                cmd.PreferGlyphAtlas,
-                allowMaskProvider: cmd.TextRenderingMode == TextRenderingMode.Grayscale,
-                lightInk: IsLightTextInk(cmd.Brush));
+            GlyphInfo info;
+            if (!clearType || !TryPlaceClearTypeGlyph(glyphFont, glyphIdx, rasterFontSize, transPos, dpiScale, cmd.PreferGlyphAtlas, out info, ref snappedLogicalPos))
+            {
+                info = _atlas.GetOrCreateGlyphByIndex(
+                    glyphFont,
+                    glyphIdx,
+                    rasterFontSize,
+                    subpixelX,
+                    cmd.PreferGlyphAtlas,
+                    allowMaskProvider: cmd.TextRenderingMode == TextRenderingMode.Grayscale,
+                    lightInk: IsLightTextInk(cmd.Brush));
+            }
             if (info.Width == 0 || info.Height == 0)
             {
                 CompileVectorGlyphFallback(
@@ -14365,7 +14452,7 @@ CompilePathStroke:
              !IntegerGlyphRasterOrigin.IsSupported(cmd, transform,
                  _currentDpiScale * (ActiveCompilationContext?.StaticZoom ?? 1f))))
             throw new NotSupportedException("Unsupported integer glyph raster-origin command or physical frame.");
-        cmd.TextRenderingMode = ResolveCachedTextRenderingMode(cmd.TextRenderingMode, _suppressCachedClearType);
+        bool clearType = ResolveTextRenderingMode(ref cmd);
         if (ActiveCompilationContext != null &&
             !ActiveCompilationContext.IsRecompiling &&
             ActiveCompilationContext.RetainedGlyphBuilder == null)
@@ -14459,6 +14546,7 @@ CompilePathStroke:
                          fontScaleX < 0f;
         var basisX = new Vector2(activeTransform.M11, activeTransform.M12);
         var basisY = new Vector2(activeTransform.M21, activeTransform.M22);
+        clearType = clearType && !isRotated && KeepsGlyphPixels(activeTransform, rasterFontSize, cmd.FontSize, dpiScale);
         int passCount = cmd.IsBold ? 2 : 1;
         float boldOffset = cmd.FontSize * 0.035f;
 
@@ -14557,7 +14645,8 @@ CompilePathStroke:
                 dpiScale,
                 rasterFontSize,
                 isRotated,
-                cmd.TextHintingMode);
+                cmd.TextHintingMode,
+                UsesDirectWriteGlyphs(cmd.TextRenderingMode));
 
             if (IsTextGlyphOutsideActiveClip(snappedLogicalPos, cmd.FontSize))
             {
@@ -14565,14 +14654,18 @@ CompilePathStroke:
             }
 
             SwitchBatch(BatchType.Text);
-            var info = _atlas.GetOrCreateGlyphByIndex(
-                font,
-                glyphIdx,
-                rasterFontSize,
-                subpixelX,
-                cmd.PreferGlyphAtlas,
-                allowMaskProvider: cmd.TextRenderingMode == TextRenderingMode.Grayscale,
-                lightInk: IsLightTextInk(cmd.Brush));
+            GlyphInfo info;
+            if (!clearType || !TryPlaceClearTypeGlyph(font, glyphIdx, rasterFontSize, transPos, dpiScale, cmd.PreferGlyphAtlas, out info, ref snappedLogicalPos))
+            {
+                info = _atlas.GetOrCreateGlyphByIndex(
+                    font,
+                    glyphIdx,
+                    rasterFontSize,
+                    subpixelX,
+                    cmd.PreferGlyphAtlas,
+                    allowMaskProvider: cmd.TextRenderingMode == TextRenderingMode.Grayscale,
+                    lightInk: IsLightTextInk(cmd.Brush));
+            }
             if (info.Width == 0 || info.Height == 0)
             {
                 // Capacity fallback keeps the already resolved physical origin. Place
@@ -17172,12 +17265,18 @@ CompilePathStroke:
                         _textVertexBuffer.BufferPtr,
                         textVertexOffset,
                         textVertexSize);
-                    bundleApi.RenderBundleEncoderDraw(
-                        encoder,
-                        6,
-                        drawCall.IndexCount,
-                        0,
-                        0);
+                    int channels = DrawsTextByChannel(drawCall) ? 3 : 1;
+                    for (int channel = 0; channel < channels; channel++)
+                    {
+                        if (channels == 3)
+                            bundleApi.RenderBundleEncoderSetPipeline(encoder, GetTextChannelPipeline(channel, hasMask: false));
+                        bundleApi.RenderBundleEncoderDraw(
+                            encoder,
+                            6,
+                            drawCall.IndexCount,
+                            0,
+                            0);
+                    }
                 }
                 else
                 {
@@ -17645,7 +17744,8 @@ CompilePathStroke:
             cachedEffectKey != effectCacheKey ||
             textures!.CaptureFrame is not { } previousFrame ||
             !previousFrame.HasSameCapture(captureFrame) ||
-            textures!.SuppressesClearType != _suppressCachedClearType ||
+            textures!.SuppressesClearType != SuppressesClearType ||
+            textures.GlyphProviderVersion != _atlas.MaskProviderVersion ||
             textures!.Source.Width != w ||
             textures.Source.Height != h;
 
@@ -17799,7 +17899,8 @@ CompilePathStroke:
 
             _effectCacheKeys[fe] = effectCacheKey;
             activeTextures.CaptureFrame = captureFrame;
-            activeTextures.SuppressesClearType = _suppressCachedClearType;
+            activeTextures.SuppressesClearType = SuppressesClearType;
+            activeTextures.GlyphProviderVersion = _atlas.MaskProviderVersion;
         }
 
         if (!drawOnMain)
@@ -17978,7 +18079,8 @@ CompilePathStroke:
         bool suppressClearType = node.LayerCacheClearTypePolicy is bool enableClearType
             ? !enableClearType : _suppressCachedClearType;
         bool needsUpdate = !hasCached || node.IsDirty || cachedTextureSizeChanged
-            || node.LayerTextureSuppressesClearType != suppressClearType;
+            || node.LayerTextureSuppressesClearType != suppressClearType
+            || node.LayerTextureGlyphProviderVersion != _atlas.MaskProviderVersion;
 
         if (needsUpdate)
         {
@@ -18010,6 +18112,7 @@ CompilePathStroke:
                     includeRootVisualState: false,
                     logicalExtent: node.RequiresLayerCache ? node.Size : null);
                 node.LayerTextureSuppressesClearType = suppressClearType;
+                node.LayerTextureGlyphProviderVersion = _atlas.MaskProviderVersion;
             }
             catch
             {
@@ -18688,6 +18791,8 @@ CompilePathStroke:
                 _offscreenRenderDepth == 0 &&
                 _visualCompilationDepth == 0;
             _offscreenRenderDepth++;
+            bool targetNeededGrayscaleText = _targetNeedsGrayscaleText;
+            _targetNeedsGrayscaleText = ProviderSupportsClearType;
             Exception? offscreenFailure = null;
             try
             {
@@ -18740,6 +18845,7 @@ CompilePathStroke:
             catch (Exception failure) { offscreenFailure = failure; throw; }
             finally
             {
+                _targetNeedsGrayscaleText = targetNeededGrayscaleText;
                 _offscreenRenderDepth--;
                 if (ownsOffscreenFrame)
                 {
@@ -22279,13 +22385,30 @@ CompilePathStroke:
         return pipeline;
     }
 
+    // ClearType text is drawn once for red, green and blue. Other glyphs of the batch have one alpha for all three, so
+    // the three draws give them the same pixels as the single one.
+    private bool DrawsTextByChannel(in CompositorDrawCall drawCall) =>
+        _atlas.HasClearTypeGlyphs && !_targetNeedsGrayscaleText && drawCall.BlendMode == GpuBlendMode.SrcOver;
+
+    private RenderPipeline* GetTextChannelPipeline(int channel, bool hasMask)
+    {
+        var key = new PipelineSelectionKey(DrawCallType.Text, (byte)(channel + 1), GpuBlendMode.SrcOver, false, null, GpuTextureAlphaMode.Straight, hasMask);
+        if (!_selectedPipelines.TryGetValue(key, out nint pipeline))
+            _selectedPipelines[key] = pipeline = (nint)CreatePipeline(
+                DrawCallType.Text, GpuBlendMode.SrcOver, isOffscreen: false, overrideFormat: null, GpuTextureAlphaMode.Straight, hasMask, TextChannels[channel]);
+        return (RenderPipeline*)pipeline;
+    }
+
+    private static readonly string[] TextChannels = ["fs_red", "fs_green", "fs_blue"];
+
     private RenderPipeline* CreatePipeline(
         DrawCallType type,
         GpuBlendMode blendMode,
         bool isOffscreen,
         TextureFormat? overrideFormat,
         GpuTextureAlphaMode textureAlphaMode,
-        bool hasMask)
+        bool hasMask,
+        string? textChannelEntryPoint = null)
     {
         uint sampleCount = isOffscreen ? 1u : Options.PrimarySampleCount;
 
@@ -22294,7 +22417,7 @@ CompilePathStroke:
 
         if (!overrideFormat.HasValue && blendMode == GpuBlendMode.SrcOver)
         {
-            if (type == DrawCallType.Text && !hasMask)
+            if (type == DrawCallType.Text && !hasMask && textChannelEntryPoint == null)
             {
                 var cachedPipeline = isOffscreen
                     ? _textPipelineOffscreen
@@ -22357,7 +22480,9 @@ CompilePathStroke:
                 };
 
                 bool writesOpacityMask = overrideFormat == TextureFormat.R8Unorm;
-                var textFragmentEntryPoint = GetFragmentEntryPoint(
+                var textFragmentEntryPoint = textChannelEntryPoint != null
+                    ? hasMask ? textChannelEntryPoint : textChannelEntryPoint + "_unmasked"
+                    : GetFragmentEntryPoint(
                     type,
                     blendMode,
                     GpuTextureAlphaMode.Straight,

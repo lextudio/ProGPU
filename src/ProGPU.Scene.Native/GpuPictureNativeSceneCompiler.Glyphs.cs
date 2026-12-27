@@ -165,7 +165,7 @@ public static partial class GpuPictureNativeSceneCompiler
             return false;
         }
         if (command.TextRenderingMode is < TextRenderingMode.Grayscale or
-                > TextRenderingMode.ClearType ||
+                > TextRenderingMode.Auto ||
             command.TextHintingMode is < TextHintingMode.Auto or
                 > TextHintingMode.IntegerPixel)
         {

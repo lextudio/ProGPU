@@ -197,7 +197,7 @@ public unsafe partial class Compositor
             _pathAtlas.Generation,
             _previousSolidRoundedPrimitiveCount >=
                 SolidRoundedSpecializationThreshold,
-            _suppressCachedClearType,
+            SuppressesClearType,
             _currentProjection);
     }
 

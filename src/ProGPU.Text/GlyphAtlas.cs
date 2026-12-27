@@ -29,6 +29,14 @@ public struct GlyphInfo
     /// text gamma or contrast to it.
     /// </summary>
     public bool HasFinalCoverage;
+
+    /// <summary>
+    /// True when the coverage came from a provider with <see cref="GlyphMaskEncoding.DirectWriteGrayscale"/>.
+    /// </summary>
+    public bool HasDirectWriteCoverage;
+
+    /// <summary>True for red, green and blue coverage of a ClearType glyph, kept in the color atlas.</summary>
+    public bool HasClearTypeCoverage;
     
     // UV coordinates inside the atlas texture
     public Vector2 TexCoordMin;
@@ -148,9 +156,17 @@ public unsafe partial class GlyphAtlas : IDisposable
         {
             if (ReferenceEquals(value, _maskProvider)) return;
             _maskProvider = value;
+            MaskProviderVersion++;
+            HasClearTypeGlyphs = false;
             if (_glyphs.Count != 0) Clear();
         }
     }
+
+    /// <summary>Counts the changes of <see cref="MaskProvider"/>, for pictures of text kept outside the atlas.</summary>
+    internal int MaskProviderVersion { get; private set; }
+
+    /// <summary>True once the current provider has made a ClearType glyph.</summary>
+    internal bool HasClearTypeGlyphs { get; private set; }
 
     private readonly List<GlyphKey> _batchGlyphUsages = new();
     private readonly HashSet<GlyphKey> _glyphResidencyScratch = new();
@@ -1069,6 +1085,53 @@ public unsafe partial class GlyphAtlas : IDisposable
         _maskProvider is { } provider &&
         provider.CanRasterize(font, glyphIdx, size);
 
+    /// <summary>
+    /// A ClearType glyph of <see cref="MaskProvider"/>, or false when the glyph has to be grayscale: it has colors of
+    /// its own, the provider declines it, or the color atlas is full in this frame.
+    /// </summary>
+    internal bool TryGetClearTypeGlyph(TtfFont font, ushort glyphIdx, float size, byte sixthOfPixel, bool preferGlyphAtlas, out GlyphInfo info)
+    {
+        info = default;
+        if (_isDisposed) throw new ObjectDisposedException(nameof(GlyphAtlas));
+        if (!CanUseMaskProvider(font, glyphIdx, size) || !_maskProvider!.SupportsClearType) return false;
+        var key = new GlyphKey(font, glyphIdx, size, (byte)(sixthOfPixel | 0xA0));
+        if (_glyphs.TryGetValue(key, out var cached))
+        {
+            if (cached.LastUsedFrame != _frameNumber)
+            {
+                cached.LastUsedFrame = _frameNumber;
+                _glyphs[key] = cached;
+            }
+            RecordBatchGlyphUsage(key, cached.Info);
+            info = cached.Info;
+            return true;
+        }
+        if (font.GetGlyphOutline(glyphIdx) is not { Figures.Count: > 0 } ||
+            font.HasBitmapGlyphs && font.TryGetBitmapGlyph(glyphIdx, size, out _) ||
+            !_maskProvider.TryRasterizeClearType(font, glyphIdx, size, sixthOfPixel / 6f, out ClearTypeGlyphMask mask) ||
+            !TryAllocateAtlasRegion(mask.Width, mask.Height, preferGlyphAtlas, colorBitmap: true,
+                out uint x, out uint y, out uint regionWidth, out uint regionHeight))
+            return false;
+        _colorAtlasTexture.WritePixelsSubRect(mask.Rgba, x, y, mask.Width, mask.Height);
+        float texelSize = 1f / _colorAtlasSize;
+        info = new GlyphInfo
+        {
+            X = x, Y = y, Width = mask.Width, Height = mask.Height,
+            BearX = mask.OriginX, BearY = mask.OriginY,
+            Advance = font.GetAdvanceWidth(glyphIdx, size),
+            IsColorBitmap = true,
+            HasClearTypeCoverage = true,
+            TexCoordMin = new Vector2(x, y) * texelSize,
+            TexCoordMax = new Vector2(x + mask.Width, y + mask.Height) * texelSize,
+            AtlasRegionWidth = regionWidth,
+            AtlasRegionHeight = regionHeight
+        };
+        HasClearTypeGlyphs = true;
+        CacheGlyph(key, info);
+        RecordBatchGlyphUsage(key, info);
+        return true;
+    }
+
     public GlyphInfo GetOrCreateGlyphByIndex(
         TtfFont font,
         ushort glyphIdx,
@@ -1082,13 +1145,15 @@ public unsafe partial class GlyphAtlas : IDisposable
 
         // Provider coverage and built-in coverage of one glyph differ, so a
         // provider-eligible request gets its own key: bit 7 of the phase byte
-        // marks provider coverage and bit 6 light ink (the phase uses 0-3).
+        // marks provider coverage and bit 6 light ink (the phase uses 0-3); bit 5
+        // marks ClearType (TryGetClearTypeGlyph, with the phases 0-5).
         var maskProvider = allowMaskProvider && CanUseMaskProvider(font, glyphIdx, size)
             ? _maskProvider
             : null;
         var key = new GlyphKey(font, glyphIdx, size,
             maskProvider == null ? subpixelX
-                : (byte)(subpixelX | 0x80 | (lightInk ? 0x40 : 0)));
+                : (byte)(subpixelX | 0x80 |
+                    (lightInk && maskProvider.Encoding == GlyphMaskEncoding.Final ? 0x40 : 0)));
         if (_glyphs.TryGetValue(key, out var cached))
         {
             // Capacity sentinels are retryable on a later frame. A newly visible glyph
@@ -1340,7 +1405,9 @@ public unsafe partial class GlyphAtlas : IDisposable
                                 AtlasRegionWidth = regionWidth,
                                 AtlasRegionHeight = regionHeight,
                                 HasFinalCoverage = coverageWrittenOnCpu &&
-                                    maskProvider != null
+                                    maskProvider is { Encoding: GlyphMaskEncoding.Final },
+                                HasDirectWriteCoverage = coverageWrittenOnCpu &&
+                                    maskProvider is { Encoding: GlyphMaskEncoding.DirectWriteGrayscale }
                             };
                         }
                     }

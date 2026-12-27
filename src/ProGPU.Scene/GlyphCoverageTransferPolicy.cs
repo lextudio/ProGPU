@@ -6,7 +6,7 @@ internal static class GlyphCoverageTransferPolicy
 {
     internal static bool IsSupported(GlyphCoverageTransfer transfer, TextRenderingMode mode) =>
         transfer.Encoding <= GlyphCoverageTransfer.MaxEncoding &&
-        (transfer == default || mode == TextRenderingMode.Grayscale);
+        (transfer == default || mode is TextRenderingMode.Grayscale or TextRenderingMode.Auto);
 
     internal static void Validate(GlyphCoverageTransfer transfer, TextRenderingMode mode)
     {

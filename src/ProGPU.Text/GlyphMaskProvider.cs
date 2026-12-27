@@ -30,6 +30,22 @@ public readonly record struct GlyphMaskRequest(
     uint Height,
     bool LightInk = false);
 
+/// <summary>Coverage of a ClearType glyph; the box is relative to the pen and the baseline, in pixels, y down.</summary>
+public readonly record struct ClearTypeGlyphMask(int OriginX, int OriginY, uint Width, uint Height, byte[] Rgba);
+
+/// <summary>How the text shader turns provider coverage into alpha.</summary>
+public enum GlyphMaskEncoding : byte
+{
+    /// <summary>The bytes are alpha already; the shader applies nothing.</summary>
+    Final,
+
+    /// <summary>
+    /// DirectWrite's grayscale coverage; the shader applies DirectWrite's contrast and gamma for the text color.
+    /// One mask serves every color, so no separate mask is made for light ink.
+    /// </summary>
+    DirectWriteGrayscale
+}
+
 /// <summary>
 /// Supplies glyph coverage from another rasterizer (for example the operating
 /// system's). ProGPU keeps the atlas, cache, upload, tinting and compositing; its
@@ -50,4 +66,25 @@ public interface IGlyphMaskProvider
     /// the text shader expects. Returns false to fall back to ProGPU.
     /// </summary>
     bool TryRasterize(in GlyphMaskRequest request, Span<byte> coverage);
+
+    /// <summary>What the bytes of <see cref="TryRasterize"/> mean to the text shader.</summary>
+    GlyphMaskEncoding Encoding => GlyphMaskEncoding.Final;
+
+    /// <summary>True when <see cref="TryRasterizeClearType"/> can answer. The compositor then takes ClearType text from
+    /// here, on opaque targets only; elsewhere such text is grayscale.</summary>
+    bool SupportsClearType => false;
+
+    /// <summary>True when text without a mode of its own is ClearType.</summary>
+    bool ClearTypeByDefault => false;
+
+    /// <summary>
+    /// Makes a glyph with separate coverage for red, green and blue in a box of the provider's choice, as RGBA bytes
+    /// with alpha 255. Returns false for grayscale instead.
+    /// </summary>
+    bool TryRasterizeClearType(
+        TtfFont font, ushort glyphIndex, float pixelSize, float subpixelX, out ClearTypeGlyphMask mask)
+    {
+        mask = default;
+        return false;
+    }
 }

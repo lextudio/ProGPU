@@ -527,6 +527,12 @@ public class Visual
         set => GetOrCreateColdState().LayerTextureSuppressesClearType = value;
     }
 
+    internal int LayerTextureGlyphProviderVersion
+    {
+        get => _coldState?.LayerTextureGlyphProviderVersion ?? 0;
+        set => GetOrCreateColdState().LayerTextureGlyphProviderVersion = value;
+    }
+
     public GpuTexture? LayerTexture
     {
         get => _coldState?.LayerTexture;
@@ -1063,6 +1069,7 @@ public class Visual
         public float LayerCacheRenderScale = 1f;
         public bool LayerCacheSnapsToDevicePixels;
         public bool LayerTextureSuppressesClearType;
+        public int LayerTextureGlyphProviderVersion;
         public GpuTexture? LayerTexture;
     }
 

@@ -284,7 +284,7 @@ public unsafe class RenderPipelineCache : IDisposable
         {
             Format = targetFormat,
             Blend = enableBlend ? &blendState : null,
-            WriteMask = ColorWriteMask.All
+            WriteMask = ResolveColorWriteMask(fragmentEntry)
         };
 
         var fragmentState = new FragmentState
@@ -395,6 +395,14 @@ public unsafe class RenderPipelineCache : IDisposable
                 (nint)pipeline));
         return pipeline;
     }
+
+    // ClearType text has an alpha of its own for red, green and blue: it is drawn once for each, and each time only that
+    // color is written. The entry point is part of the cache key, so the mask needs no key of its own.
+    private static ColorWriteMask ResolveColorWriteMask(string fragmentEntry) =>
+        fragmentEntry.StartsWith("fs_red", StringComparison.Ordinal) ? ColorWriteMask.Red :
+        fragmentEntry.StartsWith("fs_green", StringComparison.Ordinal) ? ColorWriteMask.Green :
+        fragmentEntry.StartsWith("fs_blue", StringComparison.Ordinal) ? ColorWriteMask.Blue :
+        ColorWriteMask.All;
 
     internal static BlendState CreateBlendState(
         GpuBlendMode blendMode,

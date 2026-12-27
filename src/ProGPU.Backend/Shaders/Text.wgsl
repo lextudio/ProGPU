@@ -122,3 +122,41 @@ fn fs_mask_unmasked(input: VertexOutput) -> @location(0) vec4<f32> {
     // Premultiplied R8 coverage: transparent fragments preserve earlier ink.
     return vec4<f32>(color.a, 0.0, 0.0, color.a);
 }
+
+// One color channel of the text, for the three draws of ClearType; the pipeline writes only that channel.
+fn text_channel(input: VertexOutput, maskAlpha: f32, channels: vec3<f32>) -> vec4<f32> {
+    let texCoord = text_glyph_coverage_tex_coord(input.texCoord, input.position.xy,
+        input.texelBounds, input.physicalGlyphFrame, input.physicalGlyphInverseRow, input.canonicalPhysicalFrame);
+    return text_glyph_channel_color(input.color, texCoord, input.texelBounds,
+        input.textMode, input.cornerRadius, input.strokeThickness, maskAlpha, channels);
+}
+
+@fragment
+fn fs_red(input: VertexOutput) -> @location(0) vec4<f32> {
+    return text_channel(input, sample_mask_alpha(input.position.xy), vec3<f32>(1.0, 0.0, 0.0));
+}
+
+@fragment
+fn fs_red_unmasked(input: VertexOutput) -> @location(0) vec4<f32> {
+    return text_channel(input, 1.0, vec3<f32>(1.0, 0.0, 0.0));
+}
+
+@fragment
+fn fs_green(input: VertexOutput) -> @location(0) vec4<f32> {
+    return text_channel(input, sample_mask_alpha(input.position.xy), vec3<f32>(0.0, 1.0, 0.0));
+}
+
+@fragment
+fn fs_green_unmasked(input: VertexOutput) -> @location(0) vec4<f32> {
+    return text_channel(input, 1.0, vec3<f32>(0.0, 1.0, 0.0));
+}
+
+@fragment
+fn fs_blue(input: VertexOutput) -> @location(0) vec4<f32> {
+    return text_channel(input, sample_mask_alpha(input.position.xy), vec3<f32>(0.0, 0.0, 1.0));
+}
+
+@fragment
+fn fs_blue_unmasked(input: VertexOutput) -> @location(0) vec4<f32> {
+    return text_channel(input, 1.0, vec3<f32>(0.0, 0.0, 1.0));
+}

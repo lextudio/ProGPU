@@ -481,7 +481,13 @@ public enum TextRenderingMode
 {
     Grayscale,
     Aliased,
-    ClearType
+    ClearType,
+
+    /// <summary>
+    /// What the host prefers: ClearType when the glyph-mask provider makes it its default and the target is opaque,
+    /// else grayscale.
+    /// </summary>
+    Auto
 }
 
 public enum TextHintingMode

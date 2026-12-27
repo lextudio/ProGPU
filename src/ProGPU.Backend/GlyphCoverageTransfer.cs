@@ -24,6 +24,18 @@ public readonly struct GlyphCoverageTransfer : IEquatable<GlyphCoverageTransfer>
     public bool IsDirectBackgroundExponent => _encoding is >= 14u and <= MaxEncoding;
 
     /// <summary>
+    /// DirectWrite's grayscale correction, which depends on the color of the text. Only the compositor selects it, for
+    /// coverage from a DirectWrite mask provider; it is above <see cref="MaxEncoding"/>, so draw commands reject it.
+    /// </summary>
+    public static GlyphCoverageTransfer DirectWriteGrayscale => new(79u);
+
+    /// <summary>
+    /// DirectWrite's ClearType correction for coverage of red, green and blue in the color atlas; chosen like
+    /// <see cref="DirectWriteGrayscale"/>.
+    /// </summary>
+    public static GlyphCoverageTransfer DirectWriteClearType => new(80u);
+
+    /// <summary>
     /// Selects the original GDI+ grayscale contrast transfer. This does not
     /// select a spatial sampler, ClearType, GDI font quality or glyph hinting.
     /// </summary>

@@ -33,7 +33,8 @@ public unsafe partial class Compositor
             throw new NotSupportedException("Static text-buffer recompilation cannot retain spatial hinted paint and mask storage.");
 
         RetainHintedGeometryForCompiledReplay(geometry);
-        command.TextRenderingMode = ResolveCachedTextRenderingMode(command.TextRenderingMode, _suppressCachedClearType);
+        command.TextRenderingMode = ResolveCachedTextRenderingMode(
+            command.TextRenderingMode == TextRenderingMode.Auto ? TextRenderingMode.Grayscale : command.TextRenderingMode, _suppressCachedClearType);
         if (ActiveCompilationContext != null && !ActiveCompilationContext.IsRecompiling &&
             ActiveCompilationContext.RetainedGlyphBuilder == null)
             _compiledTextRecords.Add(new StaticTextRecord { Command = command, Transform = transform });
