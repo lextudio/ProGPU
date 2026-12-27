@@ -289,6 +289,9 @@ internal sealed partial class Win32NativeWindowPlatform :
 
     public override bool SetWindowShadow(bool enabled)
     {
+        // The system gives a window with a frame its shadow. This style is a second one, a window of its own beside it, and
+        // all windows here share the class: a window with a frame must also take away what a menu before it has set.
+        enabled &= (GetWindowLongPtr(_hwnd, GwlStyle).ToInt64() & (WsCaption | WsThickFrame)) == 0;
         long style =
             GetClassLongPtr(_hwnd, GclStyle)
                 .ToInt64();

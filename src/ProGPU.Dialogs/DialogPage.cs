@@ -72,6 +72,7 @@ public sealed class DialogButton : DialogPart
 
     public DialogButton(DialogCommand command) => Command = command;
 
+    /// <summary>A button of the program. "&amp;" stands before its access key and stays in <see cref="DialogPart.Text"/>.</summary>
     public DialogButton(string text, string? description = null, bool isCommandLink = false)
     {
         Text = text;
