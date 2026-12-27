@@ -1,7 +1,7 @@
-using System.Numerics;
+using System.ComponentModel;
 using ProGPU.Scene;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs;
 
 public enum DialogIconKind
 {
@@ -43,6 +43,7 @@ public sealed class DialogIcon
     public static DialogIcon ShieldSuccessGreenBar { get; } = new(DialogIconKind.ShieldSuccessGreenBar);
 
     /// <summary>A picture that the caller draws into the rectangle it is given.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public static DialogIcon FromDrawing(Action<DrawingContext, Rect> draw)
     {
         ArgumentNullException.ThrowIfNull(draw);

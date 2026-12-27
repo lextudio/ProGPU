@@ -3,7 +3,7 @@ using ProGPU.Scene;
 using ProGPU.Text;
 using ProGPU.Vector;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 /// <summary>Draws a session. The context has the units of the layout; its transform brings them to pixels.</summary>
 public static class DialogPainter

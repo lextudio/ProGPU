@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 /// <summary>The texts of a dialog that do not come from the program. An ampersand stands before an access key.</summary>
 public interface IDialogStrings

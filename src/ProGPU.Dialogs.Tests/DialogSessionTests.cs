@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Numerics;
+using OpenAvalon.Dialogs;
+using OpenAvalon.Dialogs.Hosting;
 using ProGPU.Fonts.Inter;
 using ProGPU.Scene;
 using Xunit;

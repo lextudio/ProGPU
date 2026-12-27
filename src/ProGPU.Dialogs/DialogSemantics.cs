@@ -1,6 +1,6 @@
 using ProGPU.Scene;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 public enum DialogRole
 {

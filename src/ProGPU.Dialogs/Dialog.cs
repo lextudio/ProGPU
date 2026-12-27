@@ -1,6 +1,6 @@
 using ProGPU.Scene;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 /// <summary>Shows a page in a window of a framework and waits for the answer in the loop of that framework.</summary>
 public sealed class Dialog : IDialogWindowEvents

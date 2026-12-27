@@ -3,7 +3,7 @@ using ProGPU.Scene;
 using ProGPU.Text;
 using ProGPU.Text.Shaping;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 internal enum DialogElementKind
 {

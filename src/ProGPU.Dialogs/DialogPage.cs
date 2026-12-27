@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs;
 
 /// <summary>What a button stands for. Everything but <see cref="Custom"/> has a text of its own in the UI language.</summary>
 public enum DialogCommand
@@ -227,7 +227,7 @@ public sealed class DialogLinkClickedEventArgs(string href) : EventArgs
 /// The contents of a dialog. A page that is shown can be changed, and the dialog follows. The names and the rules are
 /// those of TaskDialogPage in Windows Forms. Not safe for threads: change a page on the thread that shows it.
 /// </summary>
-public sealed class DialogPage
+public sealed partial class DialogPage
 {
     private string _caption = string.Empty;
     private string _heading = string.Empty;
@@ -308,8 +308,6 @@ public sealed class DialogPage
 
     /// <summary>Raised for each change; true when the change can move or resize something.</summary>
     internal event Action<bool>? Changed;
-
-    internal bool IsShown { get; set; }
 
     /// <summary>Throws for a page that cannot be shown.</summary>
     public void Validate()

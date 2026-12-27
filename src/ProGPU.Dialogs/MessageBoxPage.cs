@@ -1,4 +1,4 @@
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 /// <summary>The button sets of a message box, with the numbers of Windows.</summary>
 public enum MessageBoxButtonSet
@@ -26,18 +26,10 @@ public static class MessageBoxPage
         bool rightToLeft = false,
         bool rightAlign = false)
     {
-        var page = new DialogPage
-        {
-            IsMessageBox = true,
-            Text = text ?? string.Empty,
-            Caption = caption ?? string.Empty,
-            Icon = icon ?? DialogIcon.None,
-            RightToLeft = rightToLeft,
-            RightAlign = rightAlign,
-        };
-        foreach (DialogCommand command in GetCommands(buttons)) page.Buttons.Add(new DialogButton(command));
-        // OK alone is the only set without a Cancel button that can be closed: there is only one answer.
-        if (buttons == MessageBoxButtonSet.OK) page.CloseButton = page.Buttons[0];
+        DialogPage page = DialogPage.Message(text, caption, GetCommands(buttons));
+        page.Icon = icon ?? DialogIcon.None;
+        page.RightToLeft = rightToLeft;
+        page.RightAlign = rightAlign;
         if (showHelp) page.Buttons.Add(new DialogButton(DialogCommand.Help));
         page.DefaultButton = page.Buttons[(uint)defaultButton < (uint)page.Buttons.Count ? defaultButton : 0];
         return page;

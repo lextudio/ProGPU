@@ -1,7 +1,7 @@
 using System.Numerics;
 using ProGPU.Text;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 /// <summary>
 /// The fonts and colors of a dialog. The metrics are the same everywhere; a framework passes the font and the accent

@@ -3,7 +3,7 @@ using System.Numerics;
 using System.Text;
 using ProGPU.Scene;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 public enum DialogKey
 {
@@ -544,14 +544,14 @@ public sealed class DialogSession : IDisposable
 
     private void Attach(DialogPage page)
     {
-        page.IsShown = true;
+        page.Session = this;
         page.Changed += OnPageChanged;
     }
 
     private void Detach(DialogPage page)
     {
         page.Changed -= OnPageChanged;
-        page.IsShown = false;
+        page.Session = null;
     }
 
     private void OnPageChanged(bool changesLayout)

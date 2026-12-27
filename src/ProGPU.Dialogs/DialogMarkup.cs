@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 /// <summary>A link in a text: a range of the text that is shown, and its target.</summary>
 internal readonly record struct DialogLink(int Start, int Length, string Href);

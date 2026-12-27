@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Numerics;
 using Microsoft.UI.Xaml;
+using OpenAvalon.Dialogs;
+using OpenAvalon.Dialogs.Hosting;
 using ProGPU.Fonts.Inter;
 using ProGPU.Scene;
 using ProGPU.Tests.Headless;

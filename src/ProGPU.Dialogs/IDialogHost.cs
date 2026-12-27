@@ -1,7 +1,7 @@
 using System.Numerics;
 using ProGPU.Scene;
 
-namespace ProGPU.Dialogs;
+namespace OpenAvalon.Dialogs.Hosting;
 
 /// <param name="Owner">The owner in the terms of the host, or null.</param>
 /// <param name="Size">The size of the contents. The host centers the window on the owner or the screen.</param>
