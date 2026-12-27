@@ -7,11 +7,12 @@ namespace ProGPU.Scene;
 
 public unsafe partial class Compositor
 {
-    // What the compositors of one device have drawn with the general vector shader. It only grows, so that a frame needs
+    // What the compositors of one device have drawn with the general vector shader and with the image shaders. It only grows, so that a frame needs
     // one variant of the shader and a popup takes the one that its window has compiled.
     private sealed class DrawnVectorFeatures
     {
         internal int Value;
+        internal int Texture;
     }
 
     private static readonly ConditionalWeakTable<WgpuDeviceIdentity, DrawnVectorFeatures> s_drawnVectorFeatures = new();
@@ -23,7 +24,12 @@ public unsafe partial class Compositor
     {
         DrawnVectorFeatures features = s_drawnVectorFeatures.GetOrCreateValue(_deviceIdentity);
         // The whole program is there from the start.
-        if (Options.PrecompileBasePipelines) Interlocked.Or(ref features.Value, (int)VectorShaderFeatures.All);
+        if (Options.PrecompileBasePipelines)
+        {
+            Interlocked.Or(ref features.Value, (int)VectorShaderFeatures.All);
+            Interlocked.Or(ref features.Texture, (int)TextureShaderFeatures.All);
+        }
+
         return features;
     }
 
@@ -64,4 +70,15 @@ public unsafe partial class Compositor
     internal string GeneralVectorShaderKey => VectorShaderVariants.GetKey(GetVectorShaderFeatures());
 
     private VectorShaderFeatures GetVectorShaderFeatures() => (VectorShaderFeatures)Volatile.Read(ref VectorFeatures.Value);
+
+    private void NoteTextureFeatures(float patchKind, float resampler, float alpha, float patchOpacity)
+    {
+        DrawnVectorFeatures drawn = VectorFeatures;
+        int features = (int)TextureShaderVariants.ForQuad(patchKind, resampler, alpha, patchOpacity);
+        if ((Volatile.Read(ref drawn.Texture) & features) != features) Interlocked.Or(ref drawn.Texture, features);
+    }
+
+    internal string TextureShaderSuffix => TextureShaderVariants.GetSuffix(GetTextureShaderFeatures());
+
+    private TextureShaderFeatures GetTextureShaderFeatures() => (TextureShaderFeatures)Volatile.Read(ref VectorFeatures.Texture);
 }

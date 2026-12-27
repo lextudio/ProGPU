@@ -4248,7 +4248,8 @@ SceneStateUploadComplete:
                     dc.BlendMode,
                     isOffscreen: false,
                     textureAlphaMode: dc.TextureAlphaMode,
-                    hasMask: hasMask);
+                    hasMask: hasMask,
+                    textureFeatures: GetTextureShaderFeatures());
                 var maskBindGroup = GetDrawCallMaskBindGroup(dc, isOffscreen: false);
 
                 if (currentType != DrawCallType.Texture || currentTexturePipeline != activePipeline)
@@ -15583,6 +15584,7 @@ CompilePathStroke:
             }
         }
 
+        NoteTextureFeatures(patchKind, cubicCoefficients.X, color.W, patchOpacity);
         uint idxStart = (uint)_textureVerticesList.Count;
         int originalVertexCount = _textureVerticesList.Count;
         CollectionsMarshal.SetCount(_textureVerticesList, originalVertexCount + 4);
@@ -17011,7 +17013,8 @@ CompilePathStroke:
                 DrawCallType.Texture,
                 GpuBlendMode.SrcOver,
                 isOffscreen: true,
-                textureAlphaMode: drawCall.TextureAlphaMode);
+                textureAlphaMode: drawCall.TextureAlphaMode,
+                textureFeatures: GetTextureShaderFeatures());
             var maskBindGroup = GetDrawCallMaskBindGroup(
                 drawCall,
                 isOffscreen: true);
@@ -17290,7 +17293,8 @@ CompilePathStroke:
                             isOffscreen: false,
                             textureAlphaMode:
                                 drawCall.TextureAlphaMode,
-                            hasMask: false));
+                            hasMask: false,
+                            textureFeatures: GetTextureShaderFeatures()));
                     bundleApi.RenderBundleEncoderSetBindGroup(
                         encoder, 0, _textureUniformBindGroup, 0, null);
                     var cachedBindGroup =
@@ -19397,7 +19401,8 @@ CompilePathStroke:
                     dc.BlendMode,
                     isOffscreen: true,
                     textureAlphaMode: dc.TextureAlphaMode,
-                    hasMask: hasMask);
+                    hasMask: hasMask,
+                    textureFeatures: GetTextureShaderFeatures());
                 var maskBindGroup = GetDrawCallMaskBindGroup(dc, isOffscreen: true);
 
                 if (currentType != DrawCallType.Texture || currentTexturePipeline != activePipeline)
@@ -22363,12 +22368,14 @@ CompilePathStroke:
         TextureFormat? overrideFormat = null,
         GpuTextureAlphaMode textureAlphaMode = GpuTextureAlphaMode.Premultiplied,
         bool hasMask = true,
-        VectorShaderFeatures vectorFeatures = VectorShaderFeatures.All)
+        VectorShaderFeatures vectorFeatures = VectorShaderFeatures.All,
+        TextureShaderFeatures textureFeatures = TextureShaderFeatures.All)
     {
         isOffscreen = RequiresSeparateOffscreenPipeline(isOffscreen, type);
         var key = new PipelineSelectionKey(
             type,
-            vectorFeatures == VectorShaderFeatures.All ? (byte)0 : (byte)(3 + (byte)vectorFeatures),
+            vectorFeatures != VectorShaderFeatures.All ? (byte)(3 + (byte)vectorFeatures) :
+                textureFeatures != TextureShaderFeatures.All ? (byte)(3 + (byte)textureFeatures) : (byte)0,
             blendMode,
             isOffscreen,
             overrideFormat,
@@ -22386,7 +22393,8 @@ CompilePathStroke:
             overrideFormat,
             textureAlphaMode,
             hasMask,
-            vectorFeatures: vectorFeatures);
+            vectorFeatures: vectorFeatures,
+            textureFeatures: textureFeatures);
         _selectedPipelines[key] = (nint)pipeline;
         return pipeline;
     }
@@ -22415,7 +22423,8 @@ CompilePathStroke:
         GpuTextureAlphaMode textureAlphaMode,
         bool hasMask,
         string? textChannelEntryPoint = null,
-        VectorShaderFeatures vectorFeatures = VectorShaderFeatures.All)
+        VectorShaderFeatures vectorFeatures = VectorShaderFeatures.All,
+        TextureShaderFeatures textureFeatures = TextureShaderFeatures.All)
     {
         uint sampleCount = isOffscreen ? 1u : Options.PrimarySampleCount;
 
@@ -22447,7 +22456,7 @@ CompilePathStroke:
             }
 
             if (type == DrawCallType.Texture &&
-                !hasMask)
+                !hasMask && textureFeatures == TextureShaderFeatures.All)
             {
                 var cachedPipeline = isOffscreen
                     ? _texturePipelineOffscreen
@@ -22535,13 +22544,13 @@ CompilePathStroke:
         }
         else if (type == DrawCallType.Texture)
         {
-            baseName = isOffscreen ? "Texture_Offscreen" : "Texture";
-            shaderModule = useRetainedUnmaskedTexture
-                ? _pipelineCache.GetOrCreateShader(
-                    "NativeTextureRetainedUnmasked",
-                    Shaders.NativeTextureRetainedUnmaskedShader,
-                    "NativeTextureRetainedUnmaskedShader")
-                : _pipelineCache.GetOrCreateShader("Texture", Shaders.TextureShader, "TextureShader");
+            string variant = TextureShaderVariants.GetSuffix(textureFeatures);
+            baseName = isOffscreen ? $"Texture{variant}_Offscreen" : $"Texture{variant}";
+            string textureShader = useRetainedUnmaskedTexture ? "NativeTextureRetainedUnmasked" : "Texture";
+            shaderModule = _pipelineCache.GetOrCreateShader(
+                textureShader + variant,
+                TextureShaderVariants.GetSource(textureFeatures, useRetainedUnmaskedTexture),
+                textureShader + "Shader");
             pipelineLayout = isOffscreen ? _texturePipelineLayoutOffscreen : _texturePipelineLayout;
         }
         else
@@ -23698,7 +23707,8 @@ CompilePathStroke:
                         dc.BlendMode,
                         isOffscreen: true,
                         overrideFormat: TextureFormat.R8Unorm,
-                        textureAlphaMode: dc.TextureAlphaMode);
+                        textureAlphaMode: dc.TextureAlphaMode,
+                        textureFeatures: GetTextureShaderFeatures());
                     _context.Api.RenderPassEncoderSetPipeline(pass, activePipeline);
                     _context.Api.RenderPassEncoderSetBindGroup(
                         pass,
