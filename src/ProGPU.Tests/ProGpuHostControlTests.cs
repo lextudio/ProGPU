@@ -435,7 +435,7 @@ public class ProGpuHostControlTests
     {
         string source = File.ReadAllText(FindProGpuBackendSource("GpuBuffer.cs")).Replace("\r\n", "\n");
 
-        Assert.Contains("_context.PollDevice(wait: false)", source, StringComparison.Ordinal);
+        Assert.Contains("_context.WaitForDeviceProgress()", source, StringComparison.Ordinal);
         Assert.Contains("QueueTemporaryReadbackBufferDisposal(readbackBuffer)", source, StringComparison.Ordinal);
         Assert.Contains("_context.QueueBufferDisposal((IntPtr)buffer)", source, StringComparison.Ordinal);
         Assert.Contains("_context.CleanupPendingResources();", source, StringComparison.Ordinal);

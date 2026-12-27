@@ -313,7 +313,7 @@ public unsafe sealed class GpuTextureReadbackBuffer : IDisposable
         var stopwatch = Stopwatch.StartNew();
         while (!mapTask.IsCompleted)
         {
-            _context.PollDevice(wait: false);
+            _context.WaitForDeviceProgress();
             if (!mapTask.IsCompleted)
             {
                 Thread.Yield();

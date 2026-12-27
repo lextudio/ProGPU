@@ -275,7 +275,7 @@ public unsafe class GpuBuffer : IDisposable
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         while (!mapTask.IsCompleted)
         {
-            _context.PollDevice(wait: false);
+            _context.WaitForDeviceProgress();
             System.Threading.Thread.Sleep(1);
             if (stopwatch.ElapsedMilliseconds > DefaultMapTimeoutMilliseconds)
             {

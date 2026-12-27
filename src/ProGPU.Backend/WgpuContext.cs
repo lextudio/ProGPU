@@ -40,6 +40,21 @@ public unsafe class WgpuContext : IDisposable
     private CocoaOwnedPopupSurface.RenderLease? _ownedPopupSurfaceLease;
     private IWebGpuExternalDeviceLifetime? _externalDeviceLifetime;
     private WgpuDeviceResourceDomain? _deviceResourceDomain;
+
+    /// <summary>
+    /// Lets a browser's page go on while a call waits for the GPU; it returns after a moment. A page has one thread, and the
+    /// result of a buffer mapping arrives only when that thread is free: without this a readback waits until its timeout.
+    /// The head sets it where the page can suspend a call.
+    /// </summary>
+    public static Action? YieldToPage { get; set; }
+
+    /// <summary>One turn of a loop that waits for the GPU.</summary>
+    internal void WaitForDeviceProgress()
+    {
+        PollDevice(wait: false);
+        YieldToPage?.Invoke();
+    }
+
     public WebGPU Wgpu { get; private set; } = null!;
     public IWebGpuApi Api { get; private set; } = null!;
     public WgpuBackendKind BackendKind { get; private set; } = WgpuBackendKind.SilkNative;
