@@ -15,24 +15,32 @@ public sealed class DialogPainterTests
 {
     private const float Scale = 2;
 
-    public static TheoryData<string, bool> Cases()
+    public static TheoryData<string, string> Cases()
     {
-        var data = new TheoryData<string, bool>();
+        var data = new TheoryData<string, string>();
         foreach (string name in new[] { "message", "warning", "long", "task", "links", "bar", "rtl", "chinese" })
         {
-            data.Add(name, false);
-            data.Add(name, true);
+            data.Add(name, "light");
+            data.Add(name, "dark");
         }
+        foreach (string name in new[] { "warning", "task", "links", "bar" }) data.Add(name, "contrast");
         return data;
     }
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void ADialogIsDrawnInLightAndDark(string name, bool dark)
+    public void ADialogIsDrawnInEachTheme(string name, string look)
     {
         var regular = InterFontFamily.Regular;
         var heading = InterFontFamily.GetFont(600);
-        DialogTheme theme = dark ? DialogTheme.CreateDark(regular, heading) : DialogTheme.CreateLight(regular, heading);
+        DialogTheme theme = look switch
+        {
+            "dark" => DialogTheme.CreateDark(regular, heading),
+            // The colors of "Night sky", a contrast theme of Windows 11.
+            "contrast" => DialogTheme.CreateHighContrast(regular, DialogTheme.Rgb(0x000000), DialogTheme.Rgb(0xFFFFFF),
+                DialogTheme.Rgb(0xD6B4FD), DialogTheme.Rgb(0x2B2B2B), DialogTheme.Rgb(0xA6A6A6), DialogTheme.Rgb(0x8080FF), heading),
+            _ => DialogTheme.CreateLight(regular, heading),
+        };
         using var session = new DialogSession(CreatePage(name), theme,
             DialogStrings.ForCulture(CultureInfo.GetCultureInfo(name == "chinese" ? "zh-CN" : "en")));
         session.MaximumSize = new Vector2(520, name == "long" ? 320 : 640);
@@ -46,7 +54,7 @@ public sealed class DialogPainterTests
         window.RenderAtDpi((uint)size.X, (uint)size.Y, Scale);
         byte[] pixels = window.ReadPixels();
         if (Environment.GetEnvironmentVariable("PROGPU_DIALOG_PICTURES") is { Length: > 0 } folder)
-            PngEncoder.SavePng(Path.Combine(folder, $"{name}-{(dark ? "dark" : "light")}.png"), pixels, width, height);
+            PngEncoder.SavePng(Path.Combine(folder, $"{name}-{look}.png"), pixels, width, height);
 
         // The corners show the two areas, and the default button is there in the accent color.
         AssertColor(session.Page.Icon.HasBar ? theme.Information : theme.Window, 4, 4);
