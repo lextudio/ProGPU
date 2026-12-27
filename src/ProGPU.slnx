@@ -28,6 +28,8 @@
   <Project Path="ProGPU.Fonts.Inter/ProGPU.Fonts.Inter.csproj" />
   <Project Path="ProGPU.Fonts.Noto/ProGPU.Fonts.Noto.csproj" />
   <Project Path="ProGPU.Compute/ProGPU.Compute.csproj" />
+  <Project Path="ProGPU.Dialogs/ProGPU.Dialogs.csproj" />
+  <Project Path="ProGPU.Dialogs.Tests/ProGPU.Dialogs.Tests.csproj" />
   <Project Path="ProGPU.Scene/ProGPU.Scene.csproj" />
   <Project Path="ProGPU.Scene.Native/ProGPU.Scene.Native.csproj" />
   <Project Path="../external/LibreWPF/src/ProGPU.Wpf.Interop/ProGPU.Wpf.Interop.csproj" />
