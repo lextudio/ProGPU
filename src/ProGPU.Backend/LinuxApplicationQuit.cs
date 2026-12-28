@@ -56,21 +56,22 @@ internal sealed class ApplicationQuitRequests(TimeSpan responseLimit)
         // The question may stay open as long as the user likes, but the user interface has to be alive to show it.
         Timer? watch = null;
         int decided = 0;
-        void Finish(ApplicationQuitAnswer answer)
+        bool Finish(ApplicationQuitAnswer answer, bool isForFirst = true)
         {
             if (Interlocked.Exchange(ref decided, 1) != 0)
-                return;
+                return false;
 
             watch?.Dispose();
             Action<ApplicationQuitAnswer>[] waiting;
             lock (_gate)
             {
-                waiting = [.. _waiting];
+                waiting = isForFirst ? [.. _waiting] : [.. _waiting.Skip(1)];
                 _waiting.Clear();
             }
 
             foreach (Action<ApplicationQuitAnswer> callback in waiting)
                 callback(answer);
+            return true;
         }
 
         try
@@ -90,14 +91,8 @@ internal sealed class ApplicationQuitRequests(TimeSpan responseLimit)
             Trace.TraceError("The quit request failed: " + exception);
         }
 
-        watch?.Dispose();
-        lock (_gate)
-        {
-            if (Interlocked.Exchange(ref decided, 1) == 0)
-                _waiting.Clear();
-        }
-
-        return false;
+        // Nobody was asked. Requests that joined this one meanwhile were promised an answer.
+        return !Finish(ApplicationQuitAnswer.Unresponsive, isForFirst: false);
     }
 }
 

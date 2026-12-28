@@ -30,6 +30,12 @@ public sealed class ApplicationQuitRequestsTests
         requests.SetHandler(_ => false, action => action());
         Assert.False(requests.Request(answers.Add));
         Assert.Equal(3, answers.Count);
+
+        // A request that joins one which nobody takes still gets its answer.
+        requests.SetHandler(_ => { Assert.True(requests.Request(answers.Add)); return false; }, action => action());
+        Assert.False(requests.Request(_ => Assert.Fail("It was refused by the return value.")));
+        Assert.Equal(4, answers.Count);
+        Assert.Equal(ApplicationQuitAnswer.Unresponsive, answers[^1]);
     }
 
     [Fact]
