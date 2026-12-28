@@ -70,6 +70,9 @@ public sealed class CocoaGlfwRepairsTests
     [Fact]
     public void QuitHandlerIsRefusedAwayFromTheMainThread()
     {
+        if (OperatingSystem.IsLinux())
+            return; // There the handler answers SIGTERM and is taken on any thread.
+
         // The test runner's thread is never AppKit's main thread.
         Assert.False(NativeApplicationQuit.TrySetHandler(_ => true));
     }
