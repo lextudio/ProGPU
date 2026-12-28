@@ -94,6 +94,8 @@ public unsafe partial class Compositor
         internal required GpuBrush[] Brushes { get; init; }
         // The records RegisterTriangleSdfTransform wrote for this page. Its triangles name them by index.
         internal required GpuGradientStop[] TriangleTransforms { get; init; }
+        // Whether vertices of this page name the first vertex of their shape, see MoveVertexOrigins.
+        internal required bool HasVertexOrigins { get; init; }
         internal required GpuTextStyle[] TextStyles { get; init; }
         internal required GlyphAtlas.ResidencySet GlyphResidency { get; init; }
         internal required int LegacyTextVertexCount { get; init; }
@@ -770,6 +772,7 @@ public unsafe partial class Compositor
                 "Triangle transform is outside page ownership";
             return null;
         }
+        bool hasVertexOrigins = MoveVertexOrigins(vectorVertices, -boundary.VectorVertexStart);
         if (!TryNormalizeIncrementalPageTextStyles(
                 textVertices,
                 boundary.TextStyleStart,
@@ -803,6 +806,7 @@ public unsafe partial class Compositor
             DrawCalls = drawCalls,
             Brushes = brushes,
             TriangleTransforms = triangleTransforms,
+            HasVertexOrigins = hasVertexOrigins,
             TextStyles = textStyles,
             GlyphResidency = glyphResidency,
             LegacyTextVertexCount =
@@ -975,6 +979,43 @@ public unsafe partial class Compositor
         return true;
     }
 
+    /// <summary>
+    /// Moves the index of a shape's first vertex that the vertices of curved strokes and of the caps and joins of
+    /// hairlines carry. The vertex shader takes it from the index of the vertex to know its place in the shape, so
+    /// it has to follow when the vertices are copied to another place of the frame's list.
+    /// </summary>
+    /// <returns>Whether a vertex carries such an index.</returns>
+    private static bool MoveVertexOrigins(Span<VectorVertex> vertices, int offset)
+    {
+        bool found = false;
+        for (int index = 0; index < vertices.Length; index++)
+        {
+            ref VectorVertex vertex = ref vertices[index];
+            float shapeType = vertex.ShapeType >= AliasedShapeTypeOffset
+                ? vertex.ShapeType - AliasedShapeTypeOffset
+                : vertex.ShapeType;
+            switch (shapeType)
+            {
+                case QuadraticStrokeShapeType:
+                case CubicStrokeShapeType:
+                    vertex.CornerRadius += offset;
+                    break;
+                case HairlineCapShapeType:
+                    vertex.ShapeSize.X += offset;
+                    break;
+                case HairlineJoinShapeType:
+                    vertex.Color.Z += offset;
+                    break;
+                default:
+                    continue;
+            }
+
+            found = true;
+        }
+
+        return found;
+    }
+
     private static int CountLegacyTextVertices(
         ReadOnlySpan<GlyphInstance> textVertices)
     {
@@ -1095,6 +1136,13 @@ public unsafe partial class Compositor
                         : TriangleSdfNoExactSource;
                 }
             }
+        }
+
+        if (page.HasVertexOrigins)
+        {
+            MoveVertexOrigins(
+                CollectionsMarshal.AsSpan(_vectorVerticesList)[vectorVertexStart..],
+                vectorVertexStart);
         }
 
         int vectorIndexStart = _vectorIndicesList.Count;

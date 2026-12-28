@@ -224,6 +224,66 @@ public sealed class LayerRenderTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IncrementalPagesKeepTheirCurvedStrokesAndHairlines(bool hairline)
+    {
+        var options = CompositorOptions.Default with
+        {
+            EnableGpuHitTesting = false,
+            PrimarySampleCount = 1
+        };
+        using var window = new HeadlessWindow(128, 64, options);
+        var first = new StrokePageVisual(new Vector2(4f, 4f), 1, hairline);
+        var second = new StrokePageVisual(new Vector2(68f, 4f), 1, hairline);
+        window.Content = new IncrementalPageHost(first, second);
+
+        try
+        {
+            window.Render();
+            byte[] compiled = window.ReadPixels();
+            Assert.True(CountPixels(compiled, window.Width, 64) > 40);
+
+            // One stroke more before the second visual: the vertices of its page now lie further behind.
+            first.SetStrokeCount(2);
+            window.Render();
+
+            Assert.Equal(1, window.Compositor.Metrics.IncrementalScenePageHits);
+            byte[] replayed = window.ReadPixels();
+            for (int y = 0; y < 64; y++)
+            {
+                for (int x = 64; x < 128; x++)
+                {
+                    // The edge of a hairline differs by one step after a new compile as well.
+                    RgbaPixel expected = ReadPixel(compiled, window.Width, x, y);
+                    RgbaPixel actual = ReadPixel(replayed, window.Width, x, y);
+                    Assert.InRange(Math.Abs(expected.R - actual.R), 0, 2);
+                    Assert.InRange(Math.Abs(expected.G - actual.G), 0, 2);
+                    Assert.InRange(Math.Abs(expected.B - actual.B), 0, 2);
+                }
+            }
+        }
+        finally
+        {
+            window.Content = null;
+        }
+
+        static int CountPixels(byte[] pixels, uint width, int left)
+        {
+            int count = 0;
+            for (int y = 0; y < 64; y++)
+            {
+                for (int x = left; x < 128; x++)
+                {
+                    if (!ReadPixel(pixels, width, x, y).Equals(ReadPixel(pixels, width, 127, 63)))
+                        count++;
+                }
+            }
+            return count;
+        }
+    }
+
     [Fact]
     public void IncrementalPagesDropPagesOfVisualsTheLastCompileDidNotReach()
     {
@@ -1607,6 +1667,47 @@ public sealed class LayerRenderTests
                 var shape = new PathGeometry();
                 shape.Figures.Add(figure);
                 _commands.DrawPath(new SolidColorBrush(new Vector4(1f, 0f, 0f, 1f)), null, shape);
+            }
+            Invalidate();
+        }
+
+        public DrawingContext GetOrUpdateRenderCommandCache() => _commands;
+    }
+
+    // A cubic and a quadratic curve and a corner, with round caps and joins.
+    private sealed class StrokePageVisual : FrameworkElement,
+        IIncrementalRenderCommandCache
+    {
+        private readonly DrawingContext _commands = new();
+        private readonly bool _hairline;
+
+        public StrokePageVisual(Vector2 offset, int count, bool hairline)
+        {
+            Width = 48f;
+            Height = 48f;
+            _hairline = hairline;
+            Transform = Matrix4x4.CreateTranslation(offset.X, offset.Y, 0f);
+            SetStrokeCount(count);
+        }
+
+        public void SetStrokeCount(int count)
+        {
+            _commands.Clear();
+            for (int index = 0; index < count; index++)
+            {
+                var figure = new PathFigure(new Vector2(4f, 4f));
+                figure.Segments.Add(new CubicBezierSegment(new Vector2(24f, 4f), new Vector2(24f, 20f), new Vector2(44f, 20f)));
+                figure.Segments.Add(new QuadraticBezierSegment(new Vector2(44f, 40f), new Vector2(24f, 40f)));
+                figure.Segments.Add(new LineSegment(new Vector2(4f, 28f)));
+                var shape = new PathGeometry();
+                shape.Figures.Add(figure);
+                var pen = new Pen(new SolidColorBrush(new Vector4(1f, 0f, 0f, 1f)), _hairline ? Pen.HairlineThickness : 2f)
+                {
+                    StartLineCap = PenLineCap.Round,
+                    EndLineCap = PenLineCap.Round,
+                    LineJoin = PenLineJoin.Round
+                };
+                _commands.DrawPath(null, pen, shape);
             }
             Invalidate();
         }

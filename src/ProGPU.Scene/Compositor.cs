@@ -526,6 +526,9 @@ public unsafe partial class Compositor : IDisposable
     private const int MaxPooledTextLayoutGlyphCapacity = 256;
     private const float StrokeEpsilon = 0.0001f;
     private const float AliasedShapeTypeOffset = 1000f;
+    // The vertices of these two carry the index of the stroke's first vertex in CornerRadius.
+    private const float QuadraticStrokeShapeType = 5f;
+    private const float CubicStrokeShapeType = 6f;
     private const float ArcSdfShapeType = 12f;
     private const float TriangleSdfShapeType = 13f;
 
@@ -8980,7 +8983,7 @@ CompilePathStroke:
                             const int N = 24;
                             uint idxStart = (uint)currentVertexCount;
 
-                            var baseVertex = new VectorVertex(p0_trans, Vector4.Zero, p1_trans, penBrushIdx, p2_trans, idxStart, thickness, EncodeShapeType(cmd, 5f));
+                            var baseVertex = new VectorVertex(p0_trans, Vector4.Zero, p1_trans, penBrushIdx, p2_trans, idxStart, thickness, EncodeShapeType(cmd, QuadraticStrokeShapeType));
                             int vertexToAdd = 2 * (N + 1);
                             verticesSpan.Slice(currentVertexCount, vertexToAdd).Fill(baseVertex);
                             currentVertexCount += vertexToAdd;
@@ -9044,7 +9047,7 @@ CompilePathStroke:
                             const int N = 24;
                             uint idxStart = (uint)currentVertexCount;
 
-                            var baseVertex = new VectorVertex(p0_trans, new Vector4(p3_trans.X, p3_trans.Y, 0f, 0f), p1_trans, penBrushIdx, p2_trans, idxStart, thickness, EncodeShapeType(cmd, 6f));
+                            var baseVertex = new VectorVertex(p0_trans, new Vector4(p3_trans.X, p3_trans.Y, 0f, 0f), p1_trans, penBrushIdx, p2_trans, idxStart, thickness, EncodeShapeType(cmd, CubicStrokeShapeType));
                             int vertexToAdd = 2 * (N + 1);
                             verticesSpan.Slice(currentVertexCount, vertexToAdd).Fill(baseVertex);
                             currentVertexCount += vertexToAdd;
@@ -12138,7 +12141,7 @@ CompilePathStroke:
         const int N = 24;
         uint idxStart = (uint)startIndex;
 
-        var baseVertex = new VectorVertex(p0_trans, Vector4.Zero, p1_trans, penBrushIdx, p2_trans, idxStart, thickness, EncodeShapeType(cmd, 5f));
+        var baseVertex = new VectorVertex(p0_trans, Vector4.Zero, p1_trans, penBrushIdx, p2_trans, idxStart, thickness, EncodeShapeType(cmd, QuadraticStrokeShapeType));
 
         int originalVertexCount = _vectorVerticesList.Count;
         int vertexToAdd = 2 * (N + 1);
@@ -12236,7 +12239,7 @@ CompilePathStroke:
         const int N = 24;
         uint idxStart = (uint)startIndex;
 
-        var baseVertex = new VectorVertex(p0_trans, new Vector4(p3_trans.X, p3_trans.Y, 0f, 0f), p1_trans, penBrushIdx, p2_trans, idxStart, thickness, EncodeShapeType(cmd, 6f));
+        var baseVertex = new VectorVertex(p0_trans, new Vector4(p3_trans.X, p3_trans.Y, 0f, 0f), p1_trans, penBrushIdx, p2_trans, idxStart, thickness, EncodeShapeType(cmd, CubicStrokeShapeType));
 
         int originalVertexCount = _vectorVerticesList.Count;
         int vertexToAdd = 2 * (N + 1);
