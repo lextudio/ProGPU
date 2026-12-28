@@ -115,6 +115,26 @@ public sealed class ChangedAreaTests
     }
 
     [Fact]
+    public void RoundedClipsOutliveACachedLayerOfTheSameFrame()
+    {
+        using var kept = new HeadlessWindow(Size, Size, s_oneSample);
+        using var whole = new HeadlessWindow(Size, Size, s_oneSample);
+        kept.Compositor.DrawChangedAreaOnly = true;
+        kept.Content = new RoundedClips(hasLayer: true);
+        whole.Content = new RoundedClips(hasLayer: false);
+        whole.Render();
+        byte[] expected = whole.ReadPixels();
+        // The second and third frame replay the commands of the first, after its released bind groups are gone.
+        for (int frame = 1; frame <= 3; frame++)
+        {
+            kept.Render();
+            AssertSame(expected, kept.ReadPixels(), $"frame {frame}");
+        }
+        Assert.True(kept.Compositor.Metrics.SceneCacheHit);
+        Assert.True(kept.Compositor.Metrics.AnalyticMaskBindGroupCount >= 13, "A bind group of the scene was released.");
+    }
+
+    [Fact]
     public void FourSamplesAreAlwaysDrawnWhole()
     {
         using var window = new HeadlessWindow(Size, Size, s_oneSample with { PrimarySampleCount = 4 });
@@ -216,6 +236,34 @@ public sealed class ChangedAreaTests
         {
             First.Dispose();
             Second.Dispose();
+        }
+    }
+
+    /// <summary>Twelve rounded clips, then a layer that draws nothing, then one more clip.</summary>
+    private sealed class RoundedClips : FrameworkElement
+    {
+        public RoundedClips(bool hasLayer)
+        {
+            AddChild(new Clips(0, 12));
+            if (hasLayer)
+            {
+                AddChild(new FrameworkElement { Width = 20, Height = 20, CacheAsLayer = true });
+            }
+            AddChild(new Clips(12, 1));
+        }
+
+        private sealed class Clips(int first, int count) : FrameworkElement
+        {
+            public override void OnRender(DrawingContext context)
+            {
+                for (int index = first; index < first + count; index++)
+                {
+                    var rect = new Rect(20 + index % 4 * 40, 20 + index / 4 * 40, 30, 30);
+                    context.PushGeometryClip(PrimitivePathGeometry.CreateRoundedRectangle(rect.X, rect.Y, rect.Width, rect.Height, 8, 8));
+                    context.DrawRectangle(new SolidColorBrush(new Vector4(1, 0.05f * index, 0, 1)), null, rect);
+                    context.PopGeometryClip();
+                }
+            }
         }
     }
 
