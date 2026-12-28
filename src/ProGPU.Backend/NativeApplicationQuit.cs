@@ -6,7 +6,7 @@ namespace ProGPU.Backend;
 /// <summary>
 /// Lets a UI framework answer the desktop's request to quit the application (macOS: the Dock's Quit,
 /// log out, restart and shut down). GLFW's own answer is always "cancelled", which stops a log out
-/// even when every window agreed to close.
+/// even when every window agreed to close. Linux: the signal SIGTERM.
 /// </summary>
 public static unsafe class NativeApplicationQuit
 {
@@ -26,8 +26,18 @@ public static unsafe class NativeApplicationQuit
     /// through its argument whether the application accepted. Returning false leaves the request to the
     /// default. Call after the first window exists, on the main thread. False where unsupported.
     /// </summary>
-    public static bool TrySetHandler(Func<Action<bool>, bool>? handler)
+    public static bool TrySetHandler(Func<Action<bool>, bool>? handler) => TrySetHandler(handler, post: null);
+
+    /// <summary>
+    /// The same, with a way to run an action on the user interface's thread. On Linux the handler runs on any
+    /// thread; if the user interface does not run a posted action within 30 seconds of the request, it cannot
+    /// ask the user either, and the process ends.
+    /// </summary>
+    public static bool TrySetHandler(Func<Action<bool>, bool>? handler, Action<Action>? post)
     {
+        if (OperatingSystem.IsLinux())
+            return LinuxApplicationQuit.SetHandler(handler, post);
+
         if (!CocoaRuntime.IsSupported || !CocoaRuntime.IsMainThread)
             return false;
 
@@ -62,6 +72,17 @@ public static unsafe class NativeApplicationQuit
         {
             CocoaRuntime.PopPool(pool);
         }
+    }
+
+    /// <summary>
+    /// Linux: passes on a request that came another way than by signal, such as from the desktop's session
+    /// manager, on any thread. False when there is no application to ask; otherwise the answer follows once,
+    /// also on any thread. The caller deals with <see cref="ApplicationQuitAnswer.Unresponsive"/>.
+    /// </summary>
+    public static bool TryRequest(Action<ApplicationQuitAnswer> answered)
+    {
+        ArgumentNullException.ThrowIfNull(answered);
+        return OperatingSystem.IsLinux() && LinuxApplicationQuit.Requests.Request(answered);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
