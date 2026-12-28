@@ -229,58 +229,39 @@ public sealed class LayerRenderTests
     [InlineData(true)]
     public void IncrementalPagesKeepTheirCurvedStrokesAndHairlines(bool hairline)
     {
-        var options = CompositorOptions.Default with
+        byte[] replayed = RenderSecondFrame(usePages: true);
+        byte[] compiled = RenderSecondFrame(usePages: false);
+
+        Assert.True(compiled.AsSpan().SequenceEqual(replayed));
+
+        byte[] RenderSecondFrame(bool usePages)
         {
-            EnableGpuHitTesting = false,
-            PrimarySampleCount = 1
-        };
-        using var window = new HeadlessWindow(128, 64, options);
-        var first = new StrokePageVisual(new Vector2(4f, 4f), 1, hairline);
-        var second = new StrokePageVisual(new Vector2(68f, 4f), 1, hairline);
-        window.Content = new IncrementalPageHost(first, second);
-
-        try
-        {
-            window.Render();
-            byte[] compiled = window.ReadPixels();
-            Assert.True(CountPixels(compiled, window.Width, 64) > 40);
-
-            // One stroke more before the second visual: the vertices of its page now lie further behind.
-            first.SetStrokeCount(2);
-            window.Render();
-
-            Assert.Equal(1, window.Compositor.Metrics.IncrementalScenePageHits);
-            byte[] replayed = window.ReadPixels();
-            for (int y = 0; y < 64; y++)
+            var options = CompositorOptions.Default with
             {
-                for (int x = 64; x < 128; x++)
-                {
-                    // The edge of a hairline differs by one step after a new compile as well.
-                    RgbaPixel expected = ReadPixel(compiled, window.Width, x, y);
-                    RgbaPixel actual = ReadPixel(replayed, window.Width, x, y);
-                    Assert.InRange(Math.Abs(expected.R - actual.R), 0, 2);
-                    Assert.InRange(Math.Abs(expected.G - actual.G), 0, 2);
-                    Assert.InRange(Math.Abs(expected.B - actual.B), 0, 2);
-                }
-            }
-        }
-        finally
-        {
-            window.Content = null;
-        }
+                EnableGpuHitTesting = false,
+                EnableIncrementalScenePages = usePages,
+                PrimarySampleCount = 1
+            };
+            using var window = new HeadlessWindow(128, 64, options);
+            var first = new StrokePageVisual(new Vector2(4f, 4f), 1, hairline);
+            var second = new StrokePageVisual(new Vector2(68f, 4f), 1, hairline);
+            window.Content = new IncrementalPageHost(first, second);
 
-        static int CountPixels(byte[] pixels, uint width, int left)
-        {
-            int count = 0;
-            for (int y = 0; y < 64; y++)
+            try
             {
-                for (int x = left; x < 128; x++)
-                {
-                    if (!ReadPixel(pixels, width, x, y).Equals(ReadPixel(pixels, width, 127, 63)))
-                        count++;
-                }
+                window.Render();
+
+                // One stroke more before the second visual: the vertices of its page now lie further behind.
+                first.SetStrokeCount(2);
+                window.Render();
+
+                Assert.Equal(usePages ? 1 : 0, window.Compositor.Metrics.IncrementalScenePageHits);
+                return window.ReadPixels();
             }
-            return count;
+            finally
+            {
+                window.Content = null;
+            }
         }
     }
 
