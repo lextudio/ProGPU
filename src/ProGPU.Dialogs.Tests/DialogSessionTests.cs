@@ -374,7 +374,8 @@ public sealed class DialogSessionTests
     [Fact]
     public void EveryLanguageHasItsTextsWithoutTheSameKeyTwiceInOneSet()
     {
-        foreach (string name in new[] { "en", "cs", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "tr", "zh-CN", "zh-TW" })
+        foreach (string name in new[] { "en", "cs", "de", "es", "fi", "fr", "hu", "it", "ja", "ko", "nb-NO", "nl", "pl", "pt-BR", "pt-PT", "ro", "ru", "sv", "tr",
+                     "zh-CN", "zh-TW" })
         {
             DialogStrings strings = DialogStrings.ForCulture(CultureInfo.GetCultureInfo(name));
             Assert.All(Enum.GetValues<DialogCommand>().Skip(1), command => Assert.NotEmpty(strings.GetCommandText(command)));
@@ -387,7 +388,10 @@ public sealed class DialogSessionTests
             }
         }
         Assert.Equal("确定", DialogStrings.ForCulture(CultureInfo.GetCultureInfo("zh-CN")).GetCommandText(DialogCommand.OK));
-        Assert.Equal("Cancel", DialogStrings.ForCulture(CultureInfo.GetCultureInfo("fi")).GetCommandText(DialogCommand.Cancel));
+        Assert.Equal("Avbryt", DialogStrings.ForCulture(CultureInfo.GetCultureInfo("nb-NO")).GetCommandText(DialogCommand.Cancel));
+        Assert.Equal("&Anular", DialogStrings.ForCulture(CultureInfo.GetCultureInfo("pt-BR")).GetCommandText(DialogCommand.Abort));
+        Assert.Equal("&Abortar", DialogStrings.ForCulture(CultureInfo.GetCultureInfo("pt-PT")).GetCommandText(DialogCommand.Abort));
+        Assert.Equal("Cancel", DialogStrings.ForCulture(CultureInfo.GetCultureInfo("vi")).GetCommandText(DialogCommand.Cancel));
     }
 
     [Fact]
