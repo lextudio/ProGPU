@@ -185,6 +185,46 @@ public sealed class LayerRenderTests
     }
 
     [Fact]
+    public void IncrementalPagesKeepTheTransformsOfTheirTriangles()
+    {
+        var options = CompositorOptions.Default with
+        {
+            EnableGpuHitTesting = false,
+            PrimarySampleCount = 1
+        };
+        using var window = new HeadlessWindow(128, 64, options);
+        var first = new HalfRoundedPageVisual(new Vector2(4f, 4f), 1);
+        var second = new HalfRoundedPageVisual(new Vector2(68f, 4f), 1);
+        window.Content = new IncrementalPageHost(first, second);
+
+        try
+        {
+            window.Render();
+            byte[] compiled = window.ReadPixels();
+
+            // One shape more before the second visual: the records of its page now lie further behind.
+            first.SetShapeCount(2);
+            window.Render();
+
+            Assert.Equal(1, window.Compositor.Metrics.IncrementalScenePageHits);
+            byte[] replayed = window.ReadPixels();
+            for (int y = 0; y < 64; y++)
+            {
+                for (int x = 64; x < 128; x++)
+                {
+                    Assert.Equal(
+                        ReadPixel(compiled, window.Width, x, y),
+                        ReadPixel(replayed, window.Width, x, y));
+                }
+            }
+        }
+        finally
+        {
+            window.Content = null;
+        }
+    }
+
+    [Fact]
     public void IncrementalPagesDropPagesOfVisualsTheLastCompileDidNotReach()
     {
         var options = CompositorOptions.Default with
@@ -1533,6 +1573,42 @@ public sealed class LayerRenderTests
                 new SolidColorBrush(color),
                 null,
                 new Rect(0f, 0f, 20f, 20f));
+        }
+
+        public DrawingContext GetOrUpdateRenderCommandCache() => _commands;
+    }
+
+    // A rectangle with two round corners, which the compositor fills with triangles.
+    private sealed class HalfRoundedPageVisual : FrameworkElement,
+        IIncrementalRenderCommandCache
+    {
+        private readonly DrawingContext _commands = new();
+
+        public HalfRoundedPageVisual(Vector2 offset, int count)
+        {
+            Width = 48f;
+            Height = 48f;
+            Transform = Matrix4x4.CreateTranslation(offset.X, offset.Y, 0f);
+            SetShapeCount(count);
+        }
+
+        public void SetShapeCount(int count)
+        {
+            _commands.Clear();
+            for (int index = 0; index < count; index++)
+            {
+                var figure = new PathFigure(new Vector2(8f, 0f)) { IsClosed = true };
+                figure.Segments.Add(new LineSegment(new Vector2(40f, 0f)));
+                figure.Segments.Add(new ArcSegment(new Vector2(48f, 8f), new Vector2(8f, 8f), 0f, false, SweepDirection.Clockwise));
+                figure.Segments.Add(new LineSegment(new Vector2(48f, 48f)));
+                figure.Segments.Add(new LineSegment(new Vector2(0f, 48f)));
+                figure.Segments.Add(new LineSegment(new Vector2(0f, 8f)));
+                figure.Segments.Add(new ArcSegment(new Vector2(8f, 0f), new Vector2(8f, 8f), 0f, false, SweepDirection.Clockwise));
+                var shape = new PathGeometry();
+                shape.Figures.Add(figure);
+                _commands.DrawPath(new SolidColorBrush(new Vector4(1f, 0f, 0f, 1f)), null, shape);
+            }
+            Invalidate();
         }
 
         public DrawingContext GetOrUpdateRenderCommandCache() => _commands;

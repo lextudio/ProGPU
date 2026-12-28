@@ -35,6 +35,7 @@ public unsafe partial class Compositor
         int VectorIndexStart,
         int TextVertexStart,
         int TextStyleStart,
+        int GradientStopStart,
         int GlyphResidencyStart,
         int TextureVertexStart,
         int TextureIndexStart,
@@ -91,6 +92,8 @@ public unsafe partial class Compositor
         internal required uint[] TextureIndices { get; init; }
         internal required IncrementalScenePageDrawCall[] DrawCalls { get; init; }
         internal required GpuBrush[] Brushes { get; init; }
+        // The records RegisterTriangleSdfTransform wrote for this page. Its triangles name them by index.
+        internal required GpuGradientStop[] TriangleTransforms { get; init; }
         internal required GpuTextStyle[] TextStyles { get; init; }
         internal required GlyphAtlas.ResidencySet GlyphResidency { get; init; }
         internal required int LegacyTextVertexCount { get; init; }
@@ -449,6 +452,7 @@ public unsafe partial class Compositor
             _vectorIndicesList.Count,
             _textVerticesList.Count,
             _activeTextStyles.Count,
+            _activeGradientStops.Count,
             _atlas.BatchUsageCount,
             _textureVerticesList.Count,
             _textureIndicesList.Count,
@@ -753,6 +757,19 @@ public unsafe partial class Compositor
                 "Non-solid page brush";
             return null;
         }
+        // Only solid brushes are left, so every record of the page is a triangle transform.
+        var triangleTransforms = CopyIncrementalScenePageArray(
+            CollectionsMarshal.AsSpan(_activeGradientStops)[boundary.GradientStopStart..],
+            reusablePage?.TriangleTransforms);
+        if (!TryNormalizeIncrementalPageTriangleTransforms(
+                vectorVertices,
+                boundary.GradientStopStart,
+                triangleTransforms.Length))
+        {
+            _incrementalScenePageRejectReason ??=
+                "Triangle transform is outside page ownership";
+            return null;
+        }
         if (!TryNormalizeIncrementalPageTextStyles(
                 textVertices,
                 boundary.TextStyleStart,
@@ -772,6 +789,7 @@ public unsafe partial class Compositor
             (long)drawCalls.Length *
                 Unsafe.SizeOf<IncrementalScenePageDrawCall>() +
             (long)brushes.Length * Marshal.SizeOf<GpuBrush>() +
+            (long)triangleTransforms.Length * Marshal.SizeOf<GpuGradientStop>() +
             (long)textStyles.Length * Marshal.SizeOf<GpuTextStyle>() +
             glyphResidency.ByteSize;
 
@@ -784,6 +802,7 @@ public unsafe partial class Compositor
             TextureIndices = textureIndices,
             DrawCalls = drawCalls,
             Brushes = brushes,
+            TriangleTransforms = triangleTransforms,
             TextStyles = textStyles,
             GlyphResidency = glyphResidency,
             LegacyTextVertexCount =
@@ -924,6 +943,38 @@ public unsafe partial class Compositor
         return true;
     }
 
+    /// <summary>
+    /// Tells whether a vertex names a transform record, see <see cref="RegisterTriangleSdfTransform"/>.
+    /// </summary>
+    private static bool HasTriangleTransform(in VectorVertex vertex) =>
+        vertex.StrokeThickness >= 2f &&
+        vertex.ShapeType is TriangleSdfShapeType or TriangleSdfShapeType + AliasedShapeTypeOffset;
+
+    private static bool TryNormalizeIncrementalPageTriangleTransforms(
+        Span<VectorVertex> vectorVertices,
+        int globalStart,
+        int recordCount)
+    {
+        for (int index = 0; index < vectorVertices.Length; index++)
+        {
+            ref VectorVertex vertex = ref vectorVertices[index];
+            if (!HasTriangleTransform(vertex))
+            {
+                continue;
+            }
+
+            float local = vertex.StrokeThickness - globalStart;
+            if (local < 2f || local > recordCount)
+            {
+                return false;
+            }
+
+            vertex.StrokeThickness = local;
+        }
+
+        return true;
+    }
+
     private static int CountLegacyTextVertices(
         ReadOnlySpan<GlyphInstance> textVertices)
     {
@@ -1020,6 +1071,29 @@ public unsafe partial class Compositor
                     vertex.BrushIndex = brushMap[localBrushIndex];
                 }
                 _vectorVerticesList.Add(vertex);
+            }
+        }
+
+        if (page.TriangleTransforms.Length != 0)
+        {
+            // The records lie elsewhere in this frame's table than when the page was compiled.
+            int transformStart = _activeGradientStops.Count;
+            bool fits = page.TriangleTransforms.Length <= MaxGradientStops - transformStart;
+            if (fits)
+            {
+                _activeGradientStops.AddRange(page.TriangleTransforms);
+            }
+            Span<VectorVertex> appended =
+                CollectionsMarshal.AsSpan(_vectorVerticesList)[vectorVertexStart..];
+            for (int index = 0; index < appended.Length; index++)
+            {
+                ref VectorVertex vertex = ref appended[index];
+                if (HasTriangleTransform(vertex))
+                {
+                    vertex.StrokeThickness = fits
+                        ? vertex.StrokeThickness + transformStart
+                        : TriangleSdfNoExactSource;
+                }
             }
         }
 

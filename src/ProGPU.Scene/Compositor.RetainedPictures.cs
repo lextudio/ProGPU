@@ -162,6 +162,7 @@ public unsafe partial class Compositor
             _vectorIndicesList.Count,
             _textVerticesList.Count,
             _activeTextStyles.Count,
+            _activeGradientStops.Count,
             _atlas.BatchUsageCount,
             _textureVerticesList.Count,
             _textureIndicesList.Count,
