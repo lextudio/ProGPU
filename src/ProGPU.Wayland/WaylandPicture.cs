@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using ProGPU.Text;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 // Within the namespace: WPF has types of the same names there.
 using CubicBezierSegment = global::ProGPU.Vector.CubicBezierSegment;

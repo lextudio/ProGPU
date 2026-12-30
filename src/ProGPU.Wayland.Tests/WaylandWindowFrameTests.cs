@@ -1,12 +1,10 @@
 using System.Linq;
 using System.Numerics;
-using System.Windows.Media.ProGPU.Platform.Wayland;
 using NWayland.Protocols.CursorShapeV1;
-using ProGPU.Wpf.Interop;
 using Silk.NET.Maths;
 using Xunit;
 
-namespace ProGPU.Wpf.Tests.Platform.Wayland;
+namespace ProGPU.Wayland.Tests;
 
 /// <summary>The title bar and borders for a compositor that draws none.</summary>
 public sealed class WaylandWindowFrameTests
@@ -82,7 +80,7 @@ public sealed class WaylandWindowFrameTests
     [Fact]
     public void AWindowColorsItsTitle()
     {
-        WaylandFrameStyle dark = s_style with { Colors = new PortableTitleBarColors(0x00202020, null) };
+        WaylandFrameStyle dark = s_style with { Colors = new WaylandTitleBarColors(0x00202020, null) };
         Assert.Equal(0xff202020u, Ground(dark));
         Assert.Equal(0xff181818u, Ground(dark with { IsActive = false }));
         Assert.Equal(0xffebebebu, Ground(s_style));
@@ -103,14 +101,6 @@ public sealed class WaylandWindowFrameTests
             return picture.Pixels[(-18 - place.Origin.Y) * picture.Width + 200 - place.Origin.X];
         }
     }
-
-    [Theory]
-    [InlineData(null, null, null)]
-    [InlineData(0xff202020, null, true)]
-    [InlineData(0xffebebeb, 0xffffffff, false)]
-    [InlineData(null, 0xffffffff, true)]
-    public void TheVariantFollowsTheColors(uint? background, uint? foreground, bool? isDark) =>
-        Assert.Equal(isDark, new PortableTitleBarColors(background, foreground).IsDark);
 
     [Fact]
     public void PolygonsCoverPixelsByTheirArea()

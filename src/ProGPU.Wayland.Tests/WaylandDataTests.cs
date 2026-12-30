@@ -1,9 +1,7 @@
 using System;
-using System.Windows.Media.ProGPU.Platform;
-using System.Windows.Media.ProGPU.Platform.Wayland;
 using Xunit;
 
-namespace ProGPU.Wpf.Tests.Platform.Wayland;
+namespace ProGPU.Wayland.Tests;
 
 /// <summary>What the compositor and other applications send: screens, lists of files, text, and positions in it.</summary>
 public sealed class WaylandDataTests
@@ -23,12 +21,10 @@ public sealed class WaylandDataTests
     public void AScreenIsMeasuredLikeTheWindowsOnIt(
         int pixelWidth, int pixelHeight, int factor, int x, int y, int width, int height, int expectedWidth, double expectedScale)
     {
-        WpfMonitorInfo info = WaylandConnection.CreateMonitorInfo(
+        WaylandMonitor info = WaylandConnection.CreateMonitorInfo(
             "S", true, (0, 0), (pixelWidth, pixelHeight), factor, (x, y, width, height));
         Assert.Equal(expectedWidth, info.Width);
-        Assert.Equal(expectedScale, info.DpiScale);
+        Assert.Equal(expectedScale, info.Scale);
         Assert.Equal(x == 0 ? 0 : 1280, info.X);
-        Assert.Equal(info.Width, info.WorkAreaWidth);
-        Assert.True(info.UsesLogicalCoordinates);
     }
 }

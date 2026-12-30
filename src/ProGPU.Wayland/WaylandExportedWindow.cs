@@ -1,6 +1,6 @@
 using NWayland.Protocols.XdgForeignUnstableV2;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>
 /// A window whose handle another program may use as the parent of its own window (xdg-foreign), as the file dialog of the

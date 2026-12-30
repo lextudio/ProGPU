@@ -6,7 +6,7 @@ using System.Text;
 using NWayland.Protocols.Wayland;
 using Shape = NWayland.Protocols.CursorShapeV1.WpCursorShapeDeviceV1.ShapeEnum;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>
 /// Pointer shapes from the user's cursor theme, for a compositor without <c>wp_cursor_shape_manager_v1</c> (GNOME

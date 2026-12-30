@@ -7,7 +7,7 @@ using NWayland;
 using NWayland.Protocols.Wayland;
 using LeXtudio.UI.Hosting;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>A WPF drag that left its window: the compositor carries it to whoever is under the pointer.</summary>
 /// <remarks>
@@ -63,12 +63,12 @@ internal sealed class WaylandDragSource
     internal static WlDataDeviceManager.DndActionEnum ToActions(int effects)
     {
         var actions = WlDataDeviceManager.DndActionEnum.None;
-        if ((effects & (int)WpfDragDropEffects.Copy) != 0)
+        if ((effects & (int)DropEffects.Copy) != 0)
         {
             actions |= WlDataDeviceManager.DndActionEnum.Copy;
         }
 
-        if ((effects & (int)WpfDragDropEffects.Move) != 0)
+        if ((effects & (int)DropEffects.Move) != 0)
         {
             actions |= WlDataDeviceManager.DndActionEnum.Move;
         }
@@ -79,9 +79,9 @@ internal sealed class WaylandDragSource
 
     internal static int ToEffect(WlDataDeviceManager.DndActionEnum action) => action switch
     {
-        WlDataDeviceManager.DndActionEnum.Copy => (int)WpfDragDropEffects.Copy,
-        WlDataDeviceManager.DndActionEnum.Move => (int)WpfDragDropEffects.Move,
-        _ => (int)WpfDragDropEffects.None,
+        WlDataDeviceManager.DndActionEnum.Copy => (int)DropEffects.Copy,
+        WlDataDeviceManager.DndActionEnum.Move => (int)DropEffects.Move,
+        _ => (int)DropEffects.None,
     };
 
     /// <summary>The button came up: the compositor keeps the release, so WPF is told here.</summary>
@@ -141,6 +141,6 @@ internal sealed class WaylandDragSource
         }
 
         // Also when it was dropped where nobody takes it.
-        protected override void Cancelled(WlDataSource eventSender) => Drag?.End((int)WpfDragDropEffects.None);
+        protected override void Cancelled(WlDataSource eventSender) => Drag?.End((int)DropEffects.None);
     }
 }

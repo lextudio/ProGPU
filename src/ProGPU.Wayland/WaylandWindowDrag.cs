@@ -4,7 +4,7 @@ using NWayland;
 using NWayland.Protocols.Wayland;
 using NWayland.Protocols.XdgToplevelDragV1;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>A window that the program moves along with the pointer, as docking libraries do.</summary>
 /// <remarks>

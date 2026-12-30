@@ -1,4 +1,4 @@
-namespace System.Windows.Media.ProGPU.Platform;
+namespace ProGPU.Wayland;
 
 /// <summary>A mouse that knows when the button event it is raising took place.</summary>
 internal interface ITimedMouse

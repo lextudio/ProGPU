@@ -30,6 +30,8 @@
   <Project Path="ProGPU.Compute/ProGPU.Compute.csproj" />
   <Project Path="ProGPU.Dialogs/ProGPU.Dialogs.csproj" />
   <Project Path="ProGPU.Dialogs.Tests/ProGPU.Dialogs.Tests.csproj" />
+  <Project Path="ProGPU.Wayland/ProGPU.Wayland.csproj" />
+  <Project Path="ProGPU.Wayland.Tests/ProGPU.Wayland.Tests.csproj" />
   <Project Path="ProGPU.Scene/ProGPU.Scene.csproj" />
   <Project Path="ProGPU.Scene.Native/ProGPU.Scene.Native.csproj" />
   <Project Path="../external/LibreWPF/src/ProGPU.Wpf.Interop/ProGPU.Wpf.Interop.csproj" />

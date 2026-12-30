@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Windows, input, clipboard and drag and drop on a Wayland compositor without GLFW, for every UI framework above ProGPU. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ProGPU.Text\ProGPU.Text.csproj" />
+    <ProjectReference Include="..\ProGPU.Vector\ProGPU.Vector.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="LeXtudio.UI.DataTransfer" />
+    <PackageReference Include="NWayland" />
+    <PackageReference Include="Silk.NET.Input.Common" />
+    <PackageReference Include="Silk.NET.Windowing.Common" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ProGPU.Wayland.Tests" Key="$(ProGPUPublicKey)" />
+    <InternalsVisibleTo Include="ProGPU.Wpf" Key="$(ProGPUPublicKey)" />
+    <InternalsVisibleTo Include="ProGPU.Wpf.Tests" Key="$(ProGPUPublicKey)" />
+    <!-- Windows Forms' assemblies are signed with the ECMA key. -->
+    <InternalsVisibleTo Include="LibreWinForms.ProGPU" Key="00000000000000000400000000000000" />
+  </ItemGroup>
+</Project>

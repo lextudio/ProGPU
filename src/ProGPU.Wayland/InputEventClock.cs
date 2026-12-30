@@ -5,7 +5,7 @@
 using System;
 #pragma warning restore IDE0005
 
-namespace OpenAvalon.Desktop;
+namespace ProGPU.Wayland;
 
 /// <summary>Brings the times of a display server into the range of <see cref="Environment.TickCount"/>.</summary>
 /// <remarks>

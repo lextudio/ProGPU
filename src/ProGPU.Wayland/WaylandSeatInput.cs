@@ -5,14 +5,12 @@ using System.Diagnostics;
 using System.Numerics;
 using NWayland;
 using NWayland.Interop;
-using OpenAvalon.Desktop;
-using ProGPU.Wpf.Interop;
 using NWayland.Protocols.CursorShapeV1;
 using NWayland.Protocols.Wayland;
 using Silk.NET.Core;
 using Silk.NET.Input;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>The pointer and keyboard of a connection, handed to the window the compositor aims them at.</summary>
 internal sealed class WaylandSeatInput
@@ -405,19 +403,21 @@ internal sealed class WaylandSeatInput
 
     private void TouchDown(uint serial, uint time, WlSurface surface, int id, WlFixed x, WlFixed y)
     {
-        if (_connection.FindWindow(surface) is { } window)
+        WaylandWindow? window = _connection.FindWindow(surface);
+        if (window is { TakesTouch: true })
         {
             var point = new Vector2((float)(double)x, (float)(double)y);
             _fingers[id] = (window, point);
-            RaiseTouch(window, PortableTouchEventKind.Down, id, point);
+            RaiseTouch(window, WaylandTouchKind.Down, id, point);
             return;
         }
 
-        if (_connection.FindFrame(surface) == null)
+        if (window == null && _connection.FindFrame(surface) == null)
         {
             return;
         }
 
+        // The frame and a window that knows no touch get the first finger as the mouse.
         // A second finger, or a finger while a mouse button is down, is not the mouse.
         if (_touchId != null || !_state.Buttons.IsEmpty || _isWindowDragged)
         {
@@ -431,9 +431,9 @@ internal sealed class WaylandSeatInput
         PointerButton(serial, time, LeftButtonCode, pressed: true);
     }
 
-    private void RaiseTouch(WaylandWindow window, PortableTouchEventKind kind, int id, Vector2 point)
+    private void RaiseTouch(WaylandWindow window, WaylandTouchKind kind, int id, Vector2 point)
     {
-        var input = new PortableTouchInput(kind, id, point.X, point.Y);
+        var input = new WaylandTouch(kind, id, point.X, point.Y);
         _connection.Post(() => window.RaiseTouch(input));
     }
 
@@ -443,7 +443,7 @@ internal sealed class WaylandSeatInput
         {
             var point = new Vector2((float)(double)x, (float)(double)y);
             _fingers[id] = (finger.Window, point);
-            RaiseTouch(finger.Window, PortableTouchEventKind.Move, id, point);
+            RaiseTouch(finger.Window, WaylandTouchKind.Move, id, point);
             return;
         }
 
@@ -457,7 +457,7 @@ internal sealed class WaylandSeatInput
     {
         if (_fingers.Remove(id, out var finger))
         {
-            RaiseTouch(finger.Window, PortableTouchEventKind.Up, id, finger.Point);
+            RaiseTouch(finger.Window, WaylandTouchKind.Up, id, finger.Point);
             return;
         }
 
@@ -485,7 +485,7 @@ internal sealed class WaylandSeatInput
     {
         foreach (var (id, finger) in _fingers)
         {
-            RaiseTouch(finger.Window, PortableTouchEventKind.Cancel, id, finger.Point);
+            RaiseTouch(finger.Window, WaylandTouchKind.Cancel, id, finger.Point);
         }
 
         _fingers.Clear();

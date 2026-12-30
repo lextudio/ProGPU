@@ -1,9 +1,7 @@
-using System.Windows.Media.ProGPU.Platform;
-using System.Windows.Media.ProGPU.Platform.Wayland;
 using Silk.NET.Input;
 using Xunit;
 
-namespace ProGPU.Wpf.Tests.Platform.Wayland;
+namespace ProGPU.Wayland.Tests;
 
 /// <summary>The parts of the Wayland backend that need no compositor.</summary>
 public sealed class WaylandTranslationTests

@@ -6,16 +6,15 @@ using NWayland.Protocols.Viewporter;
 using NWayland.Protocols.Wayland;
 using NWayland.Protocols.XdgShell;
 using ProGPU.Text;
-using ProGPU.Wpf.Interop;
 using Silk.NET.Maths;
 using Shape = NWayland.Protocols.CursorShapeV1.WpCursorShapeDeviceV1.ShapeEnum;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>What a frame shows and allows.</summary>
 internal readonly record struct WaylandFrameStyle(
     bool HasTitle, bool CanResize, bool CanMinimize, bool CanMaximize, bool IsMaximized, bool IsActive,
-    PortableTitleBarColors Colors = default);
+    WaylandTitleBarColors Colors = default);
 
 /// <summary>The colors of a drawn title bar: its ground, what is written on it, and the discs of the buttons.</summary>
 internal readonly record struct WaylandFrameColors(uint Ground, uint Ink, uint Button, uint HoveredButton, uint PressedButton)
@@ -32,11 +31,11 @@ internal readonly record struct WaylandFrameColors(uint Ground, uint Ink, uint B
         }
 
         uint ground = 0xff000000 | (style.Colors.Background ?? 0xffebebeb);
-        uint ink = 0xff000000 | (style.Colors.Foreground ?? (PortableTitleBarColors.IsLight(ground) ? DarkInk : LightInk));
+        uint ink = 0xff000000 | (style.Colors.Foreground ?? (WaylandTitleBarColors.IsLight(ground) ? DarkInk : LightInk));
         if (!style.IsActive)
         {
             // Away from the writing, which fades.
-            ground = Mix(ground, PortableTitleBarColors.IsLight(ink) ? 0xff000000 : 0xffffffff, 0.25);
+            ground = Mix(ground, WaylandTitleBarColors.IsLight(ink) ? 0xff000000 : 0xffffffff, 0.25);
         }
 
         return new(

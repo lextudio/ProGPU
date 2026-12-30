@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Silk.NET.Input;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>The keyboard layout the compositor sent: which key and which text a key code stands for.</summary>
 internal sealed unsafe class XkbKeyboard : IDisposable

@@ -1,6 +1,6 @@
 using System;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>
 /// One axis of an <c>xdg_positioner</c> that puts a popup where WPF wants it and says on which side of its target

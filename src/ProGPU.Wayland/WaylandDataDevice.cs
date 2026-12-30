@@ -10,9 +10,8 @@ using System.Threading.Tasks;
 using LeXtudio.UI.Hosting;
 using NWayland;
 using NWayland.Protocols.Wayland;
-using ProGPU.Wpf.Interop;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>The clipboard, and what is dragged onto a window from another application.</summary>
 /// <remarks>
@@ -251,7 +250,7 @@ internal sealed unsafe class WaylandDataDevice
             // Taken everywhere in this application: what is done with the window is for the program to say.
             var own = new Drag(offer, listener, serial, _connection.FindWindow(surface), WaylandWindowDrag.DataType);
             _drag = own;
-            Accept(own, WpfDragDropEffects.Move);
+            Accept(own, DropEffects.Move);
             _windowDrag.Entered(own.Window, x, y);
             return;
         }
@@ -261,20 +260,20 @@ internal sealed unsafe class WaylandDataDevice
         _drag = drag;
         if (window == null || drag.Type == null)
         {
-            Accept(drag, WpfDragDropEffects.None);
+            Accept(drag, DropEffects.None);
             return;
         }
 
         // What is dragged from here never comes back through the compositor: the application would wait for its own answer.
-        drag.Data = DesktopWpfClipboard.ToPortable(DragDropHost.ToData(
-            DragDropHost.Dragged ?? (listener.Contents ??= new OfferContents(this, offer, listener.Types))));
-        // Accepted until WPF has answered: it may be dropped before that.
+        drag.Data = DragDropHost.ToData(
+            DragDropHost.Dragged ?? (listener.Contents ??= new OfferContents(this, offer, listener.Types)));
+        // Accepted until the window has answered: it may be dropped before that.
         Accept(drag, listener.Allowed);
         _connection.Post(() =>
         {
             if (!drag.IsOver)
             {
-                Raise(drag, WpfDragDropEventKind.DragEnter);
+                Raise(drag, DropStep.Enter);
             }
         });
     }
@@ -301,7 +300,7 @@ internal sealed unsafe class WaylandDataDevice
                 drag.IsMoveQueued = false;
                 if (!drag.IsOver && !drag.IsDropped)
                 {
-                    Raise(drag, WpfDragDropEventKind.DragOver);
+                    Raise(drag, DropStep.Over);
                 }
             });
         }
@@ -349,15 +348,15 @@ internal sealed unsafe class WaylandDataDevice
         }
 
         // To finish what was not accepted is a protocol error.
-        bool canFinish = drag.Effect != WpfDragDropEffects.None &&
+        bool canFinish = drag.Effect != DropEffects.None &&
             (!drag.Offer.IsFinishAvailable || drag.Listener.ChosenAction != WlDataDeviceManager.DndActionEnum.None);
-        if (canFinish && Raise(drag, WpfDragDropEventKind.Drop) != WpfDragDropEffects.None && drag.Offer.IsFinishAvailable)
+        if (canFinish && Raise(drag, DropStep.Drop) != DropEffects.None && drag.Offer.IsFinishAvailable)
         {
             drag.Offer.Finish();
         }
         else if (!canFinish)
         {
-            Raise(drag, WpfDragDropEventKind.DragLeave);
+            Raise(drag, DropStep.Leave);
         }
 
         Forget(drag);
@@ -378,7 +377,7 @@ internal sealed unsafe class WaylandDataDevice
         }
         else if (drag.Data != null)
         {
-            _connection.Post(() => Raise(drag, WpfDragDropEventKind.DragLeave));
+            _connection.Post(() => Raise(drag, DropStep.Leave));
         }
 
         Forget(drag);
@@ -390,34 +389,33 @@ internal sealed unsafe class WaylandDataDevice
         DestroyOffer(drag.Offer);
     }
 
-    private WpfDragDropEffects Raise(Drag drag, WpfDragDropEventKind kind)
+    private DropEffects Raise(Drag drag, DropStep kind)
     {
-        var args = new WpfDragDropEventArgs(
-            kind, drag.Data!, drag.Listener.Allowed, WpfDragDropEffects.None, drag.X, drag.Y);
+        var args = new WaylandDropEventArgs(kind, drag.Data!, drag.Listener.Allowed, drag.X, drag.Y);
         drag.Window!.RaiseDragDrop(args);
-        if (kind is WpfDragDropEventKind.DragEnter or WpfDragDropEventKind.DragOver && !drag.IsOver && !drag.IsDropped)
+        if (kind is DropStep.Enter or DropStep.Over && !drag.IsOver && !drag.IsDropped)
         {
-            Accept(drag, args.AcceptedEffect);
+            Accept(drag, args.Effect);
         }
 
-        return args.AcceptedEffect;
+        return args.Effect;
     }
 
-    private void Accept(Drag drag, WpfDragDropEffects effect)
+    private void Accept(Drag drag, DropEffects effect)
     {
         // Wayland has no link.
         WlDataDeviceManager.DndActionEnum action =
-            (effect & WpfDragDropEffects.Copy) != 0 ? WlDataDeviceManager.DndActionEnum.Copy :
-            (effect & WpfDragDropEffects.Move) != 0 ? WlDataDeviceManager.DndActionEnum.Move :
+            (effect & DropEffects.Copy) != 0 ? WlDataDeviceManager.DndActionEnum.Copy :
+            (effect & DropEffects.Move) != 0 ? WlDataDeviceManager.DndActionEnum.Move :
             WlDataDeviceManager.DndActionEnum.None;
-        effect = action == WlDataDeviceManager.DndActionEnum.None ? WpfDragDropEffects.None : effect;
+        effect = action == WlDataDeviceManager.DndActionEnum.None ? DropEffects.None : effect;
         if (drag.Effect == effect)
         {
             return;
         }
 
         drag.Effect = effect;
-        drag.Offer.Accept(drag.Serial, effect == WpfDragDropEffects.None ? null! : drag.Type!);
+        drag.Offer.Accept(drag.Serial, effect == DropEffects.None ? null! : drag.Type!);
         if (drag.Offer.IsSetActionsAvailable)
         {
             drag.Offer.SetActions(action, action);
@@ -567,8 +565,8 @@ internal sealed unsafe class WaylandDataDevice
         internal string? Type => type;
         internal double X { get; set; }
         internal double Y { get; set; }
-        internal IPortableClipboardData? Data { get; set; }
-        internal WpfDragDropEffects? Effect { get; set; }
+        internal ClipboardData? Data { get; set; }
+        internal DropEffects? Effect { get; set; }
         internal bool IsMoveQueued { get; set; }
         internal bool IsDropped { get; set; }
         internal bool IsOver { get; set; }
@@ -600,22 +598,22 @@ internal sealed unsafe class WaylandDataDevice
     {
         internal HashSet<string> Types { get; } = new();
         internal IClipboardContents? Contents { get; set; }
-        internal WpfDragDropEffects Allowed { get; private set; } = WpfDragDropEffects.Copy;
+        internal DropEffects Allowed { get; private set; } = DropEffects.Copy;
         internal WlDataDeviceManager.DndActionEnum ChosenAction { get; private set; }
 
         protected override void Offer(WlDataOffer eventSender, string mimeType) => Types.Add(mimeType);
 
         protected override void SourceActions(WlDataOffer eventSender, WlDataDeviceManager.DndActionEnum sourceActions)
         {
-            Allowed = WpfDragDropEffects.None;
+            Allowed = DropEffects.None;
             if ((sourceActions & WlDataDeviceManager.DndActionEnum.Copy) != 0)
             {
-                Allowed |= WpfDragDropEffects.Copy;
+                Allowed |= DropEffects.Copy;
             }
 
             if ((sourceActions & WlDataDeviceManager.DndActionEnum.Move) != 0)
             {
-                Allowed |= WpfDragDropEffects.Move;
+                Allowed |= DropEffects.Move;
             }
         }
 

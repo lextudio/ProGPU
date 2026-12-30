@@ -4,7 +4,7 @@
 using System.Diagnostics;
 using System.Threading;
 
-namespace System.Windows.Media.ProGPU.Platform;
+namespace ProGPU.Wayland;
 
 /// <summary>
 /// Counts the refreshes of one display while somebody draws on it. The platform reports each refresh; the times are

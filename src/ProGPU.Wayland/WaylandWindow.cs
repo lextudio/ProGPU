@@ -10,17 +10,16 @@ using NWayland.Protocols.XdgDecorationUnstableV1;
 using NWayland.Protocols.XdgShell;
 using NWayland.Protocols.XdgToplevelIconV1;
 using LeXtudio.UI.Hosting;
-using ProGPU.Wpf.Interop;
 using Silk.NET.Core;
 using Silk.NET.Core.Contexts;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>
 /// A window on a Wayland compositor without GLFW in between: an <c>xdg_toplevel</c>, or an <c>xdg_popup</c> when
-/// it was created with an owner.
+/// it was created as a popup.
 /// </summary>
 /// <remarks>
 /// <para>GLFW does not hand out its <c>xdg_surface</c> and <c>xdg_toplevel</c>. Without them a popup cannot leave
@@ -96,11 +95,11 @@ internal sealed class WaylandWindow : IWindow
     private double _lastUpdate;
     private double _lastRender;
 
-    internal WaylandWindow(WaylandConnection connection, WindowOptions options, WaylandWindow? popupParent)
+    internal WaylandWindow(WaylandConnection connection, WindowOptions options, WaylandWindow? popupParent, bool isPopup = false)
     {
         _connection = connection;
         _popupParent = popupParent;
-        _isPopup = popupParent != null;
+        _isPopup = isPopup || popupParent != null;
         _title = options.Title ?? string.Empty;
         _size = _restoredSize = new(Math.Max(1, options.Size.X), Math.Max(1, options.Size.Y));
         _position = options.Position;
@@ -133,7 +132,7 @@ internal sealed class WaylandWindow : IWindow
     /// </summary>
     internal static WaylandWindow? TryCreate(WindowOptions options, IWindow? popupOwner)
     {
-        if (!SilkNetGlfwPlatformSelector.UsesOwnWaylandWindows())
+        if (!WaylandPlatform.IsUsed())
         {
             return null;
         }
@@ -146,6 +145,33 @@ internal sealed class WaylandWindow : IWindow
         return popupOwner == null && WaylandConnection.TryGetForCurrentThread() is { } connection
             ? new WaylandWindow(connection, options, popupParent: null)
             : null;
+    }
+
+    /// <summary>
+    /// Creates a popup whose owner is named later, by <see cref="SetPopupParent"/>, when the process uses this backend, else
+    /// null. Without an owner it cannot be shown.
+    /// </summary>
+    internal static WaylandWindow? TryCreatePopup(WindowOptions options) =>
+        WaylandPlatform.IsUsed() && WaylandConnection.TryGetForCurrentThread() is { } connection
+            ? new WaylandWindow(connection, options, popupParent: null, isPopup: true)
+            : null;
+
+    /// <summary>Names the window a hidden popup belongs to. False when this is no popup, or it is shown.</summary>
+    internal bool SetPopupParent(WaylandWindow? parent)
+    {
+        if (!_isPopup || _xdgSurface != null || ReferenceEquals(parent, this) || parent is { _disposed: true })
+        {
+            return false;
+        }
+
+        _popupParent = parent;
+        if (_initialized && parent != null)
+        {
+            // It opens on the screen of its owner; the compositor names the scale of a surface only when it shows it.
+            SetScale(parent._scale);
+        }
+
+        return true;
     }
 
     public void Initialize()
@@ -165,7 +191,8 @@ internal sealed class WaylandWindow : IWindow
         }
 
         // Until the compositor names a scale: the owner's for a popup, else that of the (usually only) output.
-        _scale = _popupParent?._scale ?? _connection.GetOutputScale(_outputs);
+        _scale = _popupParent?._scale ??
+            (_fractionalScale != null ? _connection.GetLikelyScale() : _connection.GetOutputScale(_outputs));
         ApplySurfaceScale();
         _reportedScale = _scale;
         _reportedSize = _size;
@@ -208,9 +235,9 @@ internal sealed class WaylandWindow : IWindow
 
     private bool TryMap(TimeSpan popupLimit)
     {
-        if (_isPopup && _popupParent != null && _popupParent._xdgSurface == null)
+        if (_isPopup && _popupParent?._xdgSurface == null)
         {
-            // The owner was hidden, or it is a popup that the compositor closed or did not show. Asked before anything is made:
+            // There is no owner, it was hidden, or it is a popup that the compositor closed or did not show. Asked before anything is made:
             // the compositor ends the connection for an xdg_surface that is destroyed without a role.
             return false;
         }
@@ -228,18 +255,9 @@ internal sealed class WaylandWindow : IWindow
             // where a window can be docked. The compositor puts only a popup there.
             _popupParent = IsNonActivating && _border == WindowBorder.Hidden && _owner?._xdgSurface != null ? _owner : null;
             _coversOwner = _popupParent != null && _connection.Input.TryGetPressSerial(out _);
-            if (_coversOwner)
-            {
-                // Shown while the user drags something: it must not come between the pointer and the window below.
-                WlRegion nowhere = _connection.Compositor!.CreateRegion(null!);
-                _surface.SetInputRegion(nowhere);
-                nowhere.Destroy();
-            }
-            else
-            {
-                _surface.SetInputRegion(null!);
-            }
         }
+
+        ApplyInputRegion();
 
         if (_popupParent != null)
         {
@@ -291,6 +309,40 @@ internal sealed class WaylandWindow : IWindow
         RenderMissed();
 
         return true;
+    }
+
+    private bool _isInputTransparent;
+
+    /// <summary>Whether the pointer and the fingers reach what lies below the window.</summary>
+    internal bool IsInputTransparent
+    {
+        get => _isInputTransparent;
+        set
+        {
+            if (_isInputTransparent != value)
+            {
+                _isInputTransparent = value;
+                if (_xdgSurface != null)
+                {
+                    ApplyInputRegion();
+                    CommitFrame();
+                }
+            }
+        }
+    }
+
+    private void ApplyInputRegion()
+    {
+        // Also a window shown while the user drags something: it must not come between the pointer and the window below.
+        if (!_coversOwner && !_isInputTransparent)
+        {
+            _surface!.SetInputRegion(null!);
+            return;
+        }
+
+        WlRegion nowhere = _connection.Compositor!.CreateRegion(null!);
+        _surface!.SetInputRegion(nowhere);
+        nowhere.Destroy();
     }
 
     private void Unmap(bool surfaceStays = true)
@@ -441,14 +493,17 @@ internal sealed class WaylandWindow : IWindow
     }
 
     /// <summary>A finger on this window's surface, in surface coordinates. Raised on the connection's queue.</summary>
-    internal event Action<PortableTouchInput>? TouchReceived;
+    internal event Action<WaylandTouch>? TouchReceived;
 
-    internal void RaiseTouch(PortableTouchInput input) => TouchReceived?.Invoke(input);
+    /// <summary>Whether somebody listens to the fingers. Without it the first one is the mouse.</summary>
+    internal bool TakesTouch => TouchReceived != null;
+
+    internal void RaiseTouch(WaylandTouch input) => TouchReceived?.Invoke(input);
 
     private Vector2D<int> _minContent;
     private Vector2D<int> _maxContent;
 
-    /// <summary>WPF's MinWidth, MinHeight, MaxWidth and MaxHeight of the content, in surface units; 0 is no limit.</summary>
+    /// <summary>The least and the greatest size of the content, in surface units; 0 is no limit.</summary>
     internal void SetContentSizeLimits(Vector2D<int> min, Vector2D<int> max)
     {
         // Like the rest of xdg_toplevel's state, the limits take effect with the next commit of a frame.
@@ -470,9 +525,9 @@ internal sealed class WaylandWindow : IWindow
         IsActive: _pending.Activated,
         Colors: _titleBarColors);
 
-    private PortableTitleBarColors _titleBarColors;
+    private WaylandTitleBarColors _titleBarColors;
 
-    internal void SetTitleBarColors(PortableTitleBarColors colors)
+    internal void SetTitleBarColors(WaylandTitleBarColors colors)
     {
         _titleBarColors = colors;
         if (_frame != null)
@@ -673,10 +728,10 @@ internal sealed class WaylandWindow : IWindow
     }
 
     /// <summary>What the popup belongs to, in the coordinates of <see cref="Position"/>.</summary>
-    internal void SetPlacementTarget(PortableRect target)
+    internal void SetPlacementTarget(Rectangle<double> target)
     {
-        _targetStart = new((int)Math.Floor(target.X), (int)Math.Floor(target.Y));
-        _targetEnd = new((int)Math.Ceiling(target.X + target.Width), (int)Math.Ceiling(target.Y + target.Height));
+        _targetStart = new((int)Math.Floor(target.Origin.X), (int)Math.Floor(target.Origin.Y));
+        _targetEnd = new((int)Math.Ceiling(target.Max.X), (int)Math.Ceiling(target.Max.Y));
     }
 
     private void Reposition()
@@ -861,13 +916,13 @@ internal sealed class WaylandWindow : IWindow
         }
     }
 
-    internal event Action<WpfDragDropEventArgs>? DragDropReceived;
+    internal event Action<WaylandDropEventArgs>? DragDropReceived;
 
-    /// <summary>Carries a WPF drag beyond its window; see <see cref="WaylandDragSource"/>.</summary>
+    /// <summary>Carries a drag beyond its window; see <see cref="WaylandDragSource"/>.</summary>
     internal bool TryStartDrag(ClipboardCopy copy, int allowedEffects, Action<int> completed) =>
         _connection.Data?.TryStartDrag(copy, allowedEffects, completed) == true;
 
-    internal void RaiseDragDrop(WpfDragDropEventArgs args)
+    internal void RaiseDragDrop(WaylandDropEventArgs args)
     {
         if (!_disposed)
         {

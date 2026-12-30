@@ -21,7 +21,7 @@ using NWayland.Protocols.XdgShell;
 using NWayland.Protocols.XdgToplevelDragV1;
 using NWayland.Protocols.XdgToplevelIconV1;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>
 /// One connection to the Wayland compositor for the UI thread that created it. Every window of that thread, and
@@ -143,7 +143,7 @@ internal sealed unsafe class WaylandConnection
 
         if (connection.MissingRequirement is { } missing)
         {
-            Trace.TraceWarning($"The Wayland compositor has no {missing}; LibreWPF uses GLFW for its windows, with XWayland if there is one.");
+            Trace.TraceWarning($"The Wayland compositor has no {missing}; GLFW is used for the windows, with XWayland if there is one.");
             connection.Display.Dispose();
             close(connection._wakeFd);
             return null;
@@ -178,6 +178,9 @@ internal sealed unsafe class WaylandConnection
     internal WaylandWindow? FindWindow(WlSurface? surface) =>
         surface != null && _windows.TryGetValue(surface.Handle, out var window) ? window : null;
 
+    /// <summary>The window with this <c>wl_surface</c>, whichever UI framework made it.</summary>
+    internal WaylandWindow? FindWindow(nint surface) => surface != 0 && _windows.TryGetValue(surface, out var window) ? window : null;
+
     /// <summary>The largest scale of the given outputs, for a compositor without a preferred scale per surface.</summary>
     internal int GetOutputScale(IReadOnlyCollection<nint> outputs)
     {
@@ -195,6 +198,16 @@ internal sealed unsafe class WaylandConnection
         return scale > 0 ? scale : largest;
     }
 
+    /// <summary>
+    /// The scale a new surface most likely gets, for a compositor with fractional scales: it names the scale only when it
+    /// shows the surface, and <c>wl_output</c> has it rounded up.
+    /// </summary>
+    internal double GetLikelyScale() =>
+        _outputs.Count == 0 ? 1 : _outputs.Values.Max(output => ToFractionalScale(output.State.CreateInfo(0).Scale));
+
+    /// <summary>The nearest scale that <c>wp_fractional_scale_v1</c> can name.</summary>
+    internal static double ToFractionalScale(double scale) => Math.Max(1, Math.Round(scale * 120)) / 120;
+
     /// <summary>The refresh period of the fastest of the given outputs, or null when none of them tells its rate.</summary>
     internal TimeSpan? GetRefreshPeriod(IReadOnlyCollection<nint> outputs)
     {
@@ -211,12 +224,12 @@ internal sealed unsafe class WaylandConnection
     }
 
     /// <summary>The screens in the order the compositor names them; Wayland calls none of them the primary one.</summary>
-    internal IReadOnlyList<WpfMonitorInfo> GetMonitors() =>
+    internal IReadOnlyList<WaylandMonitor> GetMonitors() =>
         _outputs.OrderBy(output => output.Key)
             .Select((output, index) => output.Value.State.CreateInfo(index))
             .ToArray();
 
-    internal static WpfMonitorInfo CreateMonitorInfo(
+    internal static WaylandMonitor CreateMonitorInfo(
         string name,
         bool isPrimary,
         (int X, int Y) position,
@@ -235,13 +248,10 @@ internal sealed unsafe class WaylandConnection
             logical = (logical.X / factor, logical.Y / factor, logical.Width / factor, logical.Height / factor);
         }
 
-        return new WpfMonitorInfo(
+        return new WaylandMonitor(
             name, logical.X, logical.Y, logical.Width, logical.Height,
             pixels.Width > 0 && logical.Width > 0 ? Math.Round(pixels.Width / (double)logical.Width, 4) : factor,
-            isPrimary)
-        {
-            UsesLogicalCoordinates = true,
-        };
+            isPrimary);
     }
 
     internal bool TryGetPrimaryOutput(out nint output, out double scale)
@@ -253,7 +263,7 @@ internal sealed unsafe class WaylandConnection
         }
 
         var (first, state) = _outputs[_outputs.Keys.Min()];
-        (output, scale) = (first.Handle, state.CreateInfo(0).DpiScale);
+        (output, scale) = (first.Handle, state.CreateInfo(0).Scale);
         return true;
     }
 
@@ -464,7 +474,7 @@ internal sealed unsafe class WaylandConnection
         private string _name = string.Empty;
 
         /// <summary>Places and sizes are the logical ones that windows are measured in.</summary>
-        internal WpfMonitorInfo CreateInfo(int index)
+        internal WaylandMonitor CreateInfo(int index)
         {
             (int width, int height) = _isTurned ? (_pixels.Height, _pixels.Width) : _pixels;
             return CreateMonitorInfo(

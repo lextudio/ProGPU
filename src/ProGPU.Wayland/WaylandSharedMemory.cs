@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using NWayland.Protocols.Wayland;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>Pictures drawn by the processor, handed to the compositor in shared memory.</summary>
 internal static unsafe class WaylandSharedMemory

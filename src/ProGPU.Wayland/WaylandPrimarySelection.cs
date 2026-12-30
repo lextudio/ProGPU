@@ -7,7 +7,7 @@ using NWayland;
 using NWayland.Protocols.Wayland;
 using NWayland.Protocols.WpPrimarySelectionUnstableV1;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>
 /// The primary selection (zwp_primary_selection_v1): the text last selected anywhere, which a middle click pastes.

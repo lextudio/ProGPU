@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 using LeXtudio.UI;
 using LeXtudio.UI.Hosting;
 
-namespace System.Windows.Media.ProGPU.Platform.Wayland;
+namespace ProGPU.Wayland;
 
 /// <summary>The clipboard of the calling thread's own Wayland windows.</summary>
 internal sealed class WaylandClipboard : IClipboardBackend
