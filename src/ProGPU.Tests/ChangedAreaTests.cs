@@ -85,6 +85,21 @@ public sealed class ChangedAreaTests
     }
 
     [Fact]
+    public void ALargeWindowWithManyBackgroundsIsStillDrawnInPart()
+    {
+        const uint Large = 1600;
+        List<Item> items = Enumerable.Range(0, 900).Select(i => new Item(0, Vector2.Zero, Large, new Vector4(i / 900f, 0, 1, 1), 1)).ToList();
+        items.Add(new Item(0, new Vector2(1000, 1000), 10, Vector4.One, 1));
+        using var window = new HeadlessWindow(Large, Large, s_oneSample) { Content = new Drawing(items, null) };
+        window.Compositor.DrawChangedAreaOnly = true;
+        window.Render();
+        items[^1] = items[^1] with { Color = new Vector4(1, 0, 0, 1) };
+        window.Content = new Drawing(items, null);
+        window.Render();
+        Assert.Equal(new ChangedPixelArea(992, 992, 32, 32), window.Compositor.LastChangedArea);
+    }
+
+    [Fact]
     public void TwoShapesThatChangePlacesInTheOrderAreDrawnAgain()
     {
         List<Item> items = [

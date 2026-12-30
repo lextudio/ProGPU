@@ -21,8 +21,12 @@ public unsafe partial class Compositor
 {
     private const int ChangedAreaTileSize = 32;
 
+    // What covers a whole block of tiles is added to the block, once. The backgrounds of a large window lie many deep, and
+    // tile by tile they alone were more visits than a frame may have.
+    private const int ChangedAreaBlockTiles = 4;
+
     // A frame with more tile visits than this costs more to compare than to draw.
-    private const int MaximumChangedAreaTileVisits = 400_000;
+    private const int MaximumChangedAreaTileVisits = 1_000_000;
 
     // After this many frames in a row that change nearly everything (an animation, a scroll), stop comparing for a while.
     private const int ChangedAreaBusyFrames = 8;
@@ -30,6 +34,7 @@ public unsafe partial class Compositor
 
     private ulong[] _changedAreaTiles = [];
     private ulong[] _previousChangedAreaTiles = [];
+    private ulong[] _changedAreaBlocks = [];
     private ulong[] _changedAreaBrushHashes = [];
     private ulong[] _changedAreaTextStyleHashes = [];
     private readonly Dictionary<nint, ulong> _changedAreaMaskHashes = new();
@@ -173,6 +178,14 @@ public unsafe partial class Compositor
         ReadOnlySpan<GlyphInstance> glyphs = CollectionsMarshal.AsSpan(_textVerticesList);
         float scale = _currentDpiScale;
         int visits = 0;
+        int blockColumns = (columns + ChangedAreaBlockTiles - 1) / ChangedAreaBlockTiles;
+        int blockRows = (rows + ChangedAreaBlockTiles - 1) / ChangedAreaBlockTiles;
+        if (_changedAreaBlocks.Length < blockColumns * blockRows)
+        {
+            _changedAreaBlocks = new ulong[blockColumns * blockRows];
+        }
+        ulong[] blocks = _changedAreaBlocks;
+        blocks.AsSpan(0, blockColumns * blockRows).Clear();
 
         foreach (ref readonly CompositorDrawCall drawCall in CollectionsMarshal.AsSpan(_drawCalls))
         {
@@ -285,14 +298,63 @@ public unsafe partial class Compositor
                 int lastColumn = Math.Clamp((int)(right / ChangedAreaTileSize), 0, columns - 1);
                 int firstRow = Math.Clamp((int)(top / ChangedAreaTileSize), 0, rows - 1);
                 int lastRow = Math.Clamp((int)(bottom / ChangedAreaTileSize), 0, rows - 1);
+
+                // The blocks inside; one that the window cuts off counts as whole.
+                int firstBlockColumn = (firstColumn + ChangedAreaBlockTiles - 1) / ChangedAreaBlockTiles;
+                int endBlockColumn = lastColumn == columns - 1 ? blockColumns : (lastColumn + 1) / ChangedAreaBlockTiles;
+                int firstBlockRow = (firstRow + ChangedAreaBlockTiles - 1) / ChangedAreaBlockTiles;
+                int endBlockRow = lastRow == rows - 1 ? blockRows : (lastRow + 1) / ChangedAreaBlockTiles;
+                if (firstBlockColumn >= endBlockColumn || firstBlockRow >= endBlockRow)
+                {
+                    AddToRows(tiles, hash, firstRow, lastRow, firstColumn, lastColumn);
+                    return;
+                }
+
+                visits += (endBlockColumn - firstBlockColumn) * (endBlockRow - firstBlockRow);
+                for (int row = firstBlockRow; row < endBlockRow; row++)
+                {
+                    foreach (ref ulong block in blocks.AsSpan(row * blockColumns + firstBlockColumn, endBlockColumn - firstBlockColumn))
+                    {
+                        block = MixHash(block, hash);
+                    }
+                }
+
+                // And the tiles around them.
+                int top0 = firstBlockRow * ChangedAreaBlockTiles, bottom0 = Math.Min(rows, endBlockRow * ChangedAreaBlockTiles) - 1;
+                int left0 = firstBlockColumn * ChangedAreaBlockTiles, right0 = Math.Min(columns, endBlockColumn * ChangedAreaBlockTiles) - 1;
+                AddToRows(tiles, hash, firstRow, top0 - 1, firstColumn, lastColumn);
+                AddToRows(tiles, hash, top0, bottom0, firstColumn, left0 - 1);
+                AddToRows(tiles, hash, top0, bottom0, right0 + 1, lastColumn);
+                AddToRows(tiles, hash, bottom0 + 1, lastRow, firstColumn, lastColumn);
+            }
+
+            void AddToRows(Span<ulong> tiles, ulong hash, int firstRow, int lastRow, int firstColumn, int lastColumn)
+            {
+                if (firstRow > lastRow || firstColumn > lastColumn)
+                {
+                    return;
+                }
+
                 visits += (lastColumn - firstColumn + 1) * (lastRow - firstRow + 1);
                 for (int row = firstRow; row <= lastRow; row++)
                 {
-                    foreach (ref ulong tile in tiles.Slice(row * columns + firstColumn, lastColumn - firstColumn + 1))
+                    ReadOnlySpan<ulong> blockRow = blocks.AsSpan(row / ChangedAreaBlockTiles * blockColumns, blockColumns);
+                    Span<ulong> tileRow = tiles.Slice(row * columns, columns);
+                    for (int column = firstColumn; column <= lastColumn; column++)
                     {
-                        tile = MixHash(tile, hash);
+                        // With what the block holds by now, so that the order of the two counts.
+                        tileRow[column] = MixHash(MixHash(tileRow[column], blockRow[column / ChangedAreaBlockTiles]), hash);
                     }
                 }
+            }
+        }
+
+        for (int row = 0; row < rows; row++)
+        {
+            for (int column = 0; column < columns; column++)
+            {
+                ref ulong tile = ref tiles[row * columns + column];
+                tile = MixHash(tile, blocks[row / ChangedAreaBlockTiles * blockColumns + column / ChangedAreaBlockTiles]);
             }
         }
         return true;
