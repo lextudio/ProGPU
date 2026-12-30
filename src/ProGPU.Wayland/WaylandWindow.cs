@@ -1069,6 +1069,21 @@ internal sealed class WaylandWindow : IWindow
                 return;
             }
 
+            // A program that restores its window gets no more than a picture on the screen when the compositor refuses it
+            // the keyboard. Without the word "activated" the window would stay minimized here and draw nothing.
+            if (_state == WindowState.Minimized && value != WindowState.Minimized)
+            {
+                // As on Windows, a window that was maximized before comes back maximized.
+                if (value == WindowState.Normal && (_pending.Maximized || _pending.Fullscreen))
+                {
+                    value = _pending.Fullscreen ? WindowState.Fullscreen : WindowState.Maximized;
+                }
+
+                _state = value;
+                ApplySizeLimits();
+                _connection.Post(() => { if (!_disposed) StateChanged?.Invoke(_state); });
+            }
+
             // The state changes when the compositor says so; it never reports that a window is minimized.
             switch (value)
             {
