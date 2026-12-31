@@ -674,6 +674,17 @@ fn tile_classify_segment(
         if (segmentMaxX + tile_x_margin(segmentMinX, segmentMaxX) < minSampleX) {
             return;
         }
+    } else if (kind == 3u) {
+        // The whole ellipse, whatever its rotation; the margin is far above the
+        // rounding of the roots of its equation.
+        let radius = max(abs(seg.p3.x), abs(seg.p3.y));
+        let margin = 1.0e-3 * (1.0 + radius + max(abs(seg.p2.x), abs(seg.p2.y)));
+        segmentMinY = seg.p2.y - radius - margin;
+        segmentMaxY = seg.p2.y + radius + margin;
+        if (segmentMaxY < minSampleY || segmentMinY > maxSampleY ||
+            seg.p2.x + radius + margin < minSampleX) {
+            return;
+        }
     }
     tile_list_segment(index, segmentMinY, segmentMaxY, sampleGrid, rowCount);
 }

@@ -96,10 +96,11 @@ The coverage is the one of the untiled entries, texel for texel:
 - a left or right test keeps a margin above the rounding of an intersection's X;
 - a sample row's Y is computed once and read by every texel of the row;
 - curves are listed unless they are above, below or left of the tile (their control points bound
-  them); arcs and rational curves are always listed;
+  them); an arc counts as its whole ellipse; rational curves are always listed;
 - a row that lists more than 64 segments evaluates every segment, as untiled.
 
-The untiled entries stay in the shader for the managed path atlas.
+The managed path atlas uses the tiled entries too. The untiled ones stay in the shader as the
+reference of the tests and for the Rust copy of the managed atlas.
 
 ## Numbers
 

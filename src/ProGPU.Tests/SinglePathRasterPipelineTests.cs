@@ -69,6 +69,8 @@ public sealed class SinglePathRasterPipelineTests
         uint[] reference = Run("cs_main_ordinary");
         uint[] actual = Run("cs_main_single_path");
         Assert.Equal(reference, actual);
+        if (referenceSource == Shaders.PathRasterizerShader)
+            Assert.Equal(reference, Run("cs_tiled_single_path"));
         Assert.Contains(actual, word => word != 0 && word != Sentinel);
         Assert.Contains(0u, actual);
         var nonzeroDouble = uniforms.First(item => item.PathIndex == 6 && item.SampleGrid == 8 && item.ScaleX == 1f);

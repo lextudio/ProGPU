@@ -659,7 +659,7 @@ public unsafe class PathAtlas : IDisposable
             if (_linearPathComputePipeline != null) return _linearPathComputePipeline;
             var linearShader = _pipelineCache.GetOrCreateShader("PathRasterizer", Shaders.PathRasterizerShader, "PathRasterizerShader");
             _linearPathComputePipeline = _pipelineCache.GetOrCreateComputePipeline(
-                "PathRasterizer.LinearPath", linearShader, "cs_main_linear_path", _computePipelineLayout);
+                "PathRasterizer.LinearPath", linearShader, "cs_tiled_linear_path", _computePipelineLayout);
             return _linearPathComputePipeline;
         }
         if (cubicPathOnly)
@@ -667,7 +667,7 @@ public unsafe class PathAtlas : IDisposable
             if (_cubicPathComputePipeline != null) return _cubicPathComputePipeline;
             var cubicShader = _pipelineCache.GetOrCreateShader("PathRasterizer", Shaders.PathRasterizerShader, "PathRasterizerShader");
             _cubicPathComputePipeline = _pipelineCache.GetOrCreateComputePipeline(
-                "PathRasterizer.CubicPath", cubicShader, "cs_main_cubic_path", _computePipelineLayout);
+                "PathRasterizer.CubicPath", cubicShader, "cs_tiled_cubic_path", _computePipelineLayout);
             return _cubicPathComputePipeline;
         }
         if (singlePathOnly && _singlePathComputePipeline != null) return _singlePathComputePipeline;
@@ -676,7 +676,7 @@ public unsafe class PathAtlas : IDisposable
         var pipeline = _pipelineCache.GetOrCreateComputePipeline(
             singlePathOnly ? "PathRasterizer.SinglePath" : "PathRasterizer",
             shaderModule,
-            singlePathOnly ? "cs_main_single_path" : "cs_main_ordinary",
+            singlePathOnly ? "cs_tiled_single_path" : "cs_main_ordinary",
             _computePipelineLayout);
         if (singlePathOnly) _singlePathComputePipeline = pipeline;
         else _computePipeline = pipeline;
