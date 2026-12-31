@@ -100,22 +100,4 @@ public sealed class WaylandTranslationTests
         Assert.InRange(axis.AnchorStart, 0, parentLength - 1);
         Assert.InRange(axis.AnchorStart + axis.AnchorLength, 1, parentLength);
     }
-
-    [Theory]
-    [InlineData(380, -22, 40, 14, 36, true)] // a badge in the title bar
-    [InlineData(380, -22, 40, 14, 0, false)] // the same where the compositor draws the title
-    [InlineData(300, 200, 100, 100, 36, true)] // a docking target
-    [InlineData(800, 100, 100, 100, 36, true)] // beside the window, touching it
-    [InlineData(800, 600, 100, 100, 36, false)] // only the corners touch
-    [InlineData(1500, 900, 300, 80, 36, false)] // a notification in a corner of the screen
-    public void AWindowOfAnotherIsAPopupOnlyWhereItTouchesIt(int x, int y, int width, int height, int titleHeight, bool expected) =>
-        Assert.Equal(expected, WaylandPopupAxis.IsAtParent(new(x, y), new(width, height), new(800, 600), titleHeight));
-
-    [Theory]
-    [InlineData(-22, 14, 36, -13)] // within the title bar
-    [InlineData(-22, 14, 0, -22)]
-    [InlineData(-22, 40, 36, -22)] // reaches the content already
-    [InlineData(-90, 14, 36, -90)] // above the title bar
-    public void APopupInTheTitleBarIsLoweredToTheContent(int position, int length, int titleHeight, int expected) =>
-        Assert.Equal(expected, WaylandPopupAxis.LowerToContent(position, length, titleHeight));
 }

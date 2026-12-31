@@ -253,9 +253,7 @@ internal sealed class WaylandWindow : IWindow
         {
             // Such a window belongs to a place in its owner: the completion list of an editor, the targets that show
             // where a window can be docked. The compositor puts only a popup there.
-            // One that lies elsewhere, such as a notification in a corner of the screen, stays a window of its own.
-            _popupParent = IsNonActivating && _border == WindowBorder.Hidden && _owner?._xdgSurface != null &&
-                WaylandPopupAxis.IsAtParent(_position - _owner._position, _size, _owner._size, _owner.TitleHeight) ? _owner : null;
+            _popupParent = IsNonActivating && _border == WindowBorder.Hidden && _owner?._xdgSurface != null ? _owner : null;
             _coversOwner = _popupParent != null && _connection.Input.TryGetPressSerial(out _);
         }
 
@@ -690,7 +688,7 @@ internal sealed class WaylandWindow : IWindow
     {
         WaylandWindow parent = _popupParent!;
         int x = _position.X - parent._position.X;
-        int y = WaylandPopupAxis.LowerToContent(_position.Y - parent._position.Y, _size.Y, parent.TitleHeight);
+        int y = _position.Y - parent._position.Y;
         var horizontal = WaylandPopupAxis.Place(
             x, _size.X, _targetStart.X - parent._position.X, _targetEnd.X - parent._position.X, parent._size.X);
         var vertical = WaylandPopupAxis.Place(

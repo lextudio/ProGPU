@@ -1,5 +1,4 @@
 using System;
-using Silk.NET.Maths;
 
 namespace ProGPU.Wayland;
 
@@ -19,25 +18,6 @@ internal readonly record struct WaylandPopupAxis(
     // A popup's window is larger than what it shows: themes leave room for a shadow, so a popup that stands beside
     // its target still overlaps it by that much.
     private const int ShadowMargin = 20;
-
-    /// <summary>
-    /// Whether a popup may stand there: xdg_popup requires it to overlap its parent or to touch one of its edges, and
-    /// Mutter closes one that does not.
-    /// </summary>
-    /// <param name="position">Counted from the parent's content, below its title bar.</param>
-    internal static bool IsAtParent(Vector2D<int> position, Vector2D<int> size, Vector2D<int> parentSize, int titleHeight)
-    {
-        position.Y = LowerToContent(position.Y, size.Y, titleHeight);
-        Vector2D<int> end = position + size;
-        bool touches = position.X <= parentSize.X && end.X >= 0 && position.Y <= parentSize.Y && end.Y >= 0;
-        bool overlapsOneWay = (position.X < parentSize.X && end.X > 0) || (position.Y < parentSize.Y && end.Y > 0);
-        return touches && overlapsOneWay;
-    }
-
-    /// <summary>Lowers a popup that lies within the title bar until it overlaps the content by one row.</summary>
-    /// <remarks>The title bar is a subsurface, which Mutter does not count as part of the parent.</remarks>
-    internal static int LowerToContent(int position, int length, int titleHeight) =>
-        position + length <= 0 && position + titleHeight >= 0 ? 1 - length : position;
 
     internal static WaylandPopupAxis Place(int position, int length, int targetStart, int targetEnd, int parentLength)
     {
