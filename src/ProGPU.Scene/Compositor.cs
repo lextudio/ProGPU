@@ -4102,14 +4102,13 @@ SceneStateUploadComplete:
         byte? currentVectorPipelineKind = null;
         RenderPipeline* currentTexturePipeline = null;
 
+        // Every changed area takes all draw calls, cut off at its edges (SetDrawCallScissor).
         var drawCallCount = _drawCalls.Count;
-        if (_primaryPassArea is { } changedArea)
+        var drawCallEnd = drawCallCount;
+        if (_primaryPassArea.HasValue)
         {
-            if (changedArea.IsEmpty)
-            {
-                drawCallCount = 0;
-            }
-            else
+            drawCallEnd = drawCallCount * _changedAreas.Count;
+            foreach (ChangedPixelArea changedArea in _changedAreas)
             {
                 ClearPrimaryPassArea(pass, changedArea);
             }
@@ -4128,9 +4127,13 @@ SceneStateUploadComplete:
         }
         else
         {
-            for (var drawCallIndex = 0; drawCallIndex < drawCallCount; drawCallIndex++)
+            for (var drawCallIndex = 0; drawCallIndex < drawCallEnd; drawCallIndex++)
             {
-                var dc = _drawCalls[drawCallIndex];
+                if (_primaryPassArea.HasValue && drawCallIndex % drawCallCount == 0)
+                {
+                    _primaryPassArea = _changedAreas[drawCallIndex / drawCallCount];
+                }
+                var dc = _drawCalls[drawCallIndex % drawCallCount];
                 if (!ApplyDrawCallScissor(pass, dc, useRenderTargetViewport: true))
                 {
                     continue;

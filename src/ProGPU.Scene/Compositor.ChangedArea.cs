@@ -21,6 +21,9 @@ public unsafe partial class Compositor
 {
     private const int ChangedAreaTileSize = 32;
 
+    // Changes far apart are drawn each for itself: the text of an editor and the line number in the status bar below it.
+    private const int MaximumChangedAreas = 4;
+
     // What covers a whole block of tiles is added to the block, once. The backgrounds of a large window lie many deep, and
     // tile by tile they alone were more visits than a frame may have.
     private const int ChangedAreaBlockTiles = 4;
@@ -45,6 +48,7 @@ public unsafe partial class Compositor
     private int _changedAreaRestFrameCount;
     private ulong _changedAreaUnknownContent;
     private ChangedPixelArea? _primaryPassArea;
+    private readonly List<ChangedPixelArea> _changedAreas = new(MaximumChangedAreas);
 
     private static readonly string s_targetClearShader = ShaderResource.Load(typeof(Shaders), "TargetClear.wgsl");
     private RenderPipeline* _changedAreaClearPipeline;
@@ -66,6 +70,9 @@ public unsafe partial class Compositor
     /// </summary>
     public ChangedPixelArea? LastChangedArea { get; private set; }
 
+    /// <summary>The parts of <see cref="LastChangedArea"/> that were drawn, from top to bottom. They do not overlap.</summary>
+    public IReadOnlyList<ChangedPixelArea> LastChangedAreas => _changedAreas;
+
     /// <summary>
     /// True while the compositor draws whole frames without comparing them, because the last ones changed nearly
     /// everything. Such a frame does not count as the last one either: it may go to another target.
@@ -78,6 +85,7 @@ public unsafe partial class Compositor
     /// <summary>Finds the area to draw. Null: draw the whole frame.</summary>
     private ChangedPixelArea? FindChangedArea(bool reusedCompiledScene, bool wavefrontEnabled)
     {
+        _changedAreas.Clear();
         bool hadTiles = _changedAreaTilesValid;
         _changedAreaTilesValid = false;
 
@@ -123,7 +131,9 @@ public unsafe partial class Compositor
         }
 
         ReadOnlySpan<ulong> previous = _previousChangedAreaTiles.AsSpan(0, tileCount);
-        int left = columns, top = rows, right = -1, bottom = -1;
+        // Bands of rows, so they never share a pixel: what is drawn twice would be blended twice.
+        Span<(int Left, int Top, int Right, int Bottom)> bands = stackalloc (int, int, int, int)[MaximumChangedAreas];
+        int bandCount = 0;
         for (int row = 0; row < rows; row++)
         {
             ReadOnlySpan<ulong> now = tiles.Slice(row * columns, columns);
@@ -138,23 +148,40 @@ public unsafe partial class Compositor
             {
                 last--;
             }
-            left = Math.Min(left, first);
-            right = Math.Max(right, last);
-            top = Math.Min(top, row);
-            bottom = row;
+            if (bandCount > 0)
+            {
+                ref (int Left, int Top, int Right, int Bottom) band = ref bands[bandCount - 1];
+                bool touches = band.Bottom == row - 1 && first <= band.Right + 1 && last >= band.Left - 1;
+                if (touches || bandCount == MaximumChangedAreas)
+                {
+                    band = (Math.Min(band.Left, first), band.Top, Math.Max(band.Right, last), row);
+                    continue;
+                }
+            }
+            bands[bandCount++] = (first, row, last, row);
         }
-        if (right < 0)
+        if (bandCount == 0)
         {
             _changedAreaBusyFrameCount = 0;
             return new ChangedPixelArea(CurrentCanvasPixelXUInt, CurrentCanvasPixelYUInt, 0, 0);
         }
 
-        uint x = (uint)(left * ChangedAreaTileSize);
-        uint y = (uint)(top * ChangedAreaTileSize);
-        uint areaWidth = Math.Min(width, (uint)((right + 1) * ChangedAreaTileSize)) - x;
-        uint areaHeight = Math.Min(height, (uint)((bottom + 1) * ChangedAreaTileSize)) - y;
-        if ((ulong)areaWidth * areaHeight * 4 >= (ulong)width * height * 3)
+        uint left = uint.MaxValue, right = 0;
+        ulong pixels = 0;
+        foreach ((int bandLeft, int bandTop, int bandRight, int bandBottom) in bands[..bandCount])
         {
+            uint x = (uint)(bandLeft * ChangedAreaTileSize);
+            uint y = (uint)(bandTop * ChangedAreaTileSize);
+            uint areaWidth = Math.Min(width, (uint)((bandRight + 1) * ChangedAreaTileSize)) - x;
+            uint areaHeight = Math.Min(height, (uint)((bandBottom + 1) * ChangedAreaTileSize)) - y;
+            _changedAreas.Add(new ChangedPixelArea(CurrentCanvasPixelXUInt + x, CurrentCanvasPixelYUInt + y, areaWidth, areaHeight));
+            left = Math.Min(left, x);
+            right = Math.Max(right, x + areaWidth);
+            pixels += (ulong)areaWidth * areaHeight;
+        }
+        if (pixels * 4 >= (ulong)width * height * 3)
+        {
+            _changedAreas.Clear();
             // Nearly everything: a cleared target and the recorded bundle are cheaper.
             if (++_changedAreaBusyFrameCount >= ChangedAreaBusyFrames)
             {
@@ -164,7 +191,9 @@ public unsafe partial class Compositor
             return null;
         }
         _changedAreaBusyFrameCount = 0;
-        return new ChangedPixelArea(CurrentCanvasPixelXUInt + x, CurrentCanvasPixelYUInt + y, areaWidth, areaHeight);
+        uint top = _changedAreas[0].Y;
+        return new ChangedPixelArea(
+            CurrentCanvasPixelXUInt + left, top, right - left, _changedAreas[^1].Y + _changedAreas[^1].Height - top);
     }
 
     /// <summary>Adds every primitive of the frame to the tiles it touches. False when the frame cannot be judged.</summary>
@@ -176,6 +205,7 @@ public unsafe partial class Compositor
         ReadOnlySpan<VectorVertex> textureVertices = CollectionsMarshal.AsSpan(_textureVerticesList);
         ReadOnlySpan<uint> textureIndices = CollectionsMarshal.AsSpan(_textureIndicesList);
         ReadOnlySpan<GlyphInstance> glyphs = CollectionsMarshal.AsSpan(_textVerticesList);
+        ReadOnlySpan<GpuGradientStop> stops = CollectionsMarshal.AsSpan(_activeGradientStops);
         float scale = _currentDpiScale;
         int visits = 0;
         int blockColumns = (columns + ChangedAreaBlockTiles - 1) / ChangedAreaBlockTiles;
@@ -271,6 +301,16 @@ public unsafe partial class Compositor
                         {
                             hash = MixHash(hash, _changedAreaBrushHashes[brush]);
                             vertex.BrushIndex = 0; // brushes are renumbered when another one comes or goes
+                        }
+                        if (vector && HasTriangleTransform(in vertex))
+                        {
+                            // Names two records of the stops by index; they are renumbered as well.
+                            int record = (int)vertex.StrokeThickness - 2;
+                            if (record + 2 <= stops.Length)
+                            {
+                                hash = HashBytes(hash, MemoryMarshal.AsBytes(stops.Slice(record, 2)));
+                                vertex.StrokeThickness = 2f;
+                            }
                         }
                         hash = HashValue(hash, vertex);
                     }
