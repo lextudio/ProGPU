@@ -27,4 +27,16 @@ public sealed class WaylandDataTests
         Assert.Equal(expectedScale, info.Scale);
         Assert.Equal(x == 0 ? 0 : 1280, info.X);
     }
+
+    [Theory]
+    [InlineData(1600, 0, 0, 0, 1)] // The compositor names the right one of two screens first.
+    [InlineData(0, 0, 1600, 0, 0)]
+    [InlineData(1600, 0, 0, 200, 1)] // None lies at the origin itself.
+    [InlineData(-1600, 0, 0, 0, 1)]
+    public void ThePrimaryScreenIsTheOneAtTheOrigin(int firstX, int firstY, int secondX, int secondY, int expected) =>
+        Assert.Equal(expected, WaylandConnection.FindPrimary(
+        [
+            new WaylandMonitor("A", firstX, firstY, 1600, 1000, 2, false),
+            new WaylandMonitor("B", secondX, secondY, 1600, 1000, 2, false),
+        ]));
 }

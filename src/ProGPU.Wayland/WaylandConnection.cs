@@ -223,11 +223,30 @@ internal sealed unsafe class WaylandConnection
         return fastest > 0 ? TimeSpan.FromSeconds(1000d / fastest) : null;
     }
 
-    /// <summary>The screens in the order the compositor names them; Wayland calls none of them the primary one.</summary>
-    internal IReadOnlyList<WaylandMonitor> GetMonitors() =>
-        _outputs.OrderBy(output => output.Key)
+    /// <summary>The screens in the order the compositor names them.</summary>
+    internal IReadOnlyList<WaylandMonitor> GetMonitors()
+    {
+        WaylandMonitor[] monitors = _outputs.OrderBy(output => output.Key)
             .Select((output, index) => output.Value.State.CreateInfo(index))
             .ToArray();
+        int primary = FindPrimary(monitors);
+        for (int i = 0; i < monitors.Length; i++)
+        {
+            monitors[i] = monitors[i] with { IsPrimary = i == primary };
+        }
+
+        return monitors;
+    }
+
+    /// <summary>
+    /// Wayland calls no screen the primary one. Programs expect that one at the origin, and a window that does not know
+    /// its place counts from there too, so it is the screen nearest to the origin and not the one named first.
+    /// </summary>
+    internal static int FindPrimary(IReadOnlyList<WaylandMonitor> monitors) =>
+        monitors.Count == 0
+            ? -1
+            : Enumerable.Range(0, monitors.Count)
+                .MinBy(i => ((double)monitors[i].X * monitors[i].X) + ((double)monitors[i].Y * monitors[i].Y));
 
     internal static WaylandMonitor CreateMonitorInfo(
         string name,
@@ -262,8 +281,9 @@ internal sealed unsafe class WaylandConnection
             return false;
         }
 
-        var (first, state) = _outputs[_outputs.Keys.Min()];
-        (output, scale) = (first.Handle, state.CreateInfo(0).Scale);
+        IReadOnlyList<WaylandMonitor> monitors = GetMonitors();
+        int primary = FindPrimary(monitors);
+        (output, scale) = (_outputs[_outputs.Keys.Order().ElementAt(primary)].Output.Handle, monitors[primary].Scale);
         return true;
     }
 
