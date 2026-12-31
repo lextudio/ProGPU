@@ -866,6 +866,9 @@ public unsafe class WgpuContext : IDisposable
     private bool _hasSurfaceConfigurationCapabilities;
     private TextureFormat _cachedSurfaceFormat;
     private CompositeAlphaMode _cachedCompositeAlphaMode;
+
+    /// <summary>The configured surface shows its pixels without their alpha: what a frame leaves empty is black.</summary>
+    public bool SurfaceIsOpaque => _hasSurfaceConfigurationCapabilities && _cachedCompositeAlphaMode == CompositeAlphaMode.Opaque;
     private PresentMode _cachedVsyncPresentMode;
     private PresentMode _cachedUncappedPresentMode;
     private PresentMode? _configuredPresentMode;
