@@ -895,6 +895,15 @@ public sealed class WgpuContextTests
         Assert.Equal(PresentMode.Fifo, selected);
     }
 
+    [Fact]
+    public void OwnerPacedSurfaceUsesNoQueueWhereTheDriverCanDoWithout()
+    {
+        Assert.Equal(PresentMode.Mailbox, WgpuContext.ChoosePacedPresentMode(
+            [PresentMode.Fifo, PresentMode.Immediate, PresentMode.Mailbox]));
+        Assert.Equal(PresentMode.Fifo, WgpuContext.ChoosePacedPresentMode(
+            [PresentMode.Immediate, PresentMode.Fifo]));
+    }
+
     private sealed class RecordingExternalDeviceLifetime
         : IWebGpuExternalDeviceLifetime
     {

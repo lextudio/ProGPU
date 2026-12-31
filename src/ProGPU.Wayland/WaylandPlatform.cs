@@ -9,6 +9,15 @@ internal static class WaylandPlatform
     /// </summary>
     internal const string WindowingVariable = "PROGPU_WPF_LINUX_WINDOWING";
 
+    /// <summary>"fifo" gives these windows the driver's queue of frames back, for a driver that shows them wrongly without.</summary>
+    internal const string PresentVariable = "PROGPU_WPF_WAYLAND_PRESENT";
+
+    /// <summary>Whether a surface may leave the pace of its frames to <paramref name="window"/>.</summary>
+    internal static bool PacesFrames(object? window) =>
+        window is WaylandWindow && !IsQueueWanted(Environment.GetEnvironmentVariable(PresentVariable));
+
+    internal static bool IsQueueWanted(string? configured) => string.Equals(configured, "fifo", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// In every Wayland session, unless the variable says otherwise or the compositor lacks something this backend needs.
     /// </summary>

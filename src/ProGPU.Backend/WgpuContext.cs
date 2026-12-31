@@ -871,6 +871,7 @@ public unsafe class WgpuContext : IDisposable
     public bool SurfaceIsOpaque => _hasSurfaceConfigurationCapabilities && _cachedCompositeAlphaMode == CompositeAlphaMode.Opaque;
     private PresentMode _cachedVsyncPresentMode;
     private PresentMode _cachedUncappedPresentMode;
+    private PresentMode _cachedPacedPresentMode;
     private PresentMode? _configuredPresentMode;
     private bool _vsync = false;
 
@@ -899,6 +900,16 @@ public unsafe class WgpuContext : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// The owner draws the next frame only after the compositor has asked for it, as a Wayland window does. Set it before
+    /// the surface is configured.
+    /// </summary>
+    /// <remarks>
+    /// Such a surface needs no queue of its own (FIFO), and is better without: with one, Mesa names a time for each frame, and
+    /// Mutter 50 held a frame that came before its time until something else happened on the screen.
+    /// </remarks>
+    public bool IsPacedByOwner { get; set; }
 
     private static readonly List<WgpuContext> _activeContexts = new();
 
@@ -2334,6 +2345,7 @@ public unsafe class WgpuContext : IDisposable
                     alphaModes);
                 _cachedVsyncPresentMode = ChoosePresentMode(true, presentModes);
                 _cachedUncappedPresentMode = ChoosePresentMode(false, presentModes);
+                _cachedPacedPresentMode = ChoosePacedPresentMode(presentModes);
                 _hasSurfaceConfigurationCapabilities = true;
             }
             finally
@@ -2344,7 +2356,8 @@ public unsafe class WgpuContext : IDisposable
 
         TextureFormat swapChainFormat = _cachedSurfaceFormat;
         CompositeAlphaMode alphaMode = _cachedCompositeAlphaMode;
-        PresentMode presentMode = _vsync ? _cachedVsyncPresentMode : _cachedUncappedPresentMode;
+        PresentMode presentMode = IsPacedByOwner ? _cachedPacedPresentMode
+            : _vsync ? _cachedVsyncPresentMode : _cachedUncappedPresentMode;
 
         ProGpuBackendDiagnostics.WriteLine($"[WebGPU Context] Configuring SwapChain: {width}x{height}, VSync: {_vsync}, Selected Mode: {presentMode}");
 
@@ -2509,6 +2522,10 @@ public unsafe class WgpuContext : IDisposable
 
         return alphaModes[0];
     }
+
+    /// <summary>The mode for <see cref="IsPacedByOwner"/>. Neither MAILBOX nor FIFO tears.</summary>
+    public static PresentMode ChoosePacedPresentMode(ReadOnlySpan<PresentMode> presentModes) =>
+        presentModes.Contains(PresentMode.Mailbox) ? PresentMode.Mailbox : ChoosePresentMode(vsync: true, presentModes);
 
     public static PresentMode ChoosePresentMode(bool vsync, ReadOnlySpan<PresentMode> presentModes)
     {

@@ -20,4 +20,11 @@ public sealed class WaylandPlatformTests
     [InlineData(1.0004, 1)]
     public void AScaleIsOneTheCompositorCanName(double scale, double expected) =>
         Assert.Equal(expected, WaylandConnection.ToFractionalScale(scale));
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("mailbox", false)]
+    [InlineData("FIFO", true)]
+    public void TheQueueOfFramesComesBackOnRequest(string? configured, bool expected) =>
+        Assert.Equal(expected, WaylandPlatform.IsQueueWanted(configured));
 }
