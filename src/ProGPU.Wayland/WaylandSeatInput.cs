@@ -43,6 +43,13 @@ internal sealed class WaylandSeatInput
     // the button is held, whatever place the program gives it meanwhile.
     private Vector2? _pressOrigin;
     private WaylandWindow? _pressedWindow;
+    // The compositor was asked to move the window or to drag data: it keeps the pointer and never reports the release.
+    private bool _isPressHandedOver;
+    // The pointer left the window with the button down; whether it is still down is known when the queue is delivered.
+    private bool _isPressAdrift;
+    // The other surface of this application that the pointer is over with the button down, and how far it stands from
+    // the window pressed in, which still gets every event.
+    private (WlSurface Surface, Vector2 Offset, WlFixed X, WlFixed Y)? _heldOver;
     private bool _isWindowDragged;
     // The window dragged by its caption: Win32's move loop keeps the end of that drag from the window pressed in.
     private WaylandWindow? _captionDraggedWindow;
@@ -85,7 +92,9 @@ internal sealed class WaylandSeatInput
     {
         if (ReferenceEquals(_pointerWindow, window))
         {
-            PointerLeft();
+            var heldOver = _heldOver;
+            PointerLeft(isWindowGone: true);
+            EnterHeldOver(heldOver, window);
         }
 
         if (ReferenceEquals(KeyboardWindow, window))
@@ -115,6 +124,9 @@ internal sealed class WaylandSeatInput
         serial = _pressSerial;
         return serial != 0 && _state.Buttons.Contains(MouseButton.Left);
     }
+
+    /// <summary>The compositor was given the press, for a move of the window or a drag of data.</summary>
+    internal void HandOverPress() => _isPressHandedOver = _pressedWindow != null;
 
     internal bool TryGetLastSerial(out uint serial)
     {
@@ -204,7 +216,14 @@ internal sealed class WaylandSeatInput
     {
         if (_pointerWindow is { } window)
         {
-            PointerOnScreen = (_pressOrigin ?? PositionOf(window)) + new Vector2((float)(double)x, (float)(double)y);
+            Vector2 origin = _pressOrigin ?? PositionOf(window);
+            if (_heldOver is { } over)
+            {
+                origin += over.Offset;
+                _heldOver = over with { X = x, Y = y };
+            }
+
+            PointerOnScreen = origin + new Vector2((float)(double)x, (float)(double)y);
             DeliverMove(window);
         }
     }
@@ -333,6 +352,8 @@ internal sealed class WaylandSeatInput
         _pressOrigin = null;
         _follower = null;
         _pressSerial = 0;
+        _isPressHandedOver = _isPressAdrift = false;
+        _heldOver = null;
     }
 
     private void ReleaseButtons(WaylandWindow? window)
@@ -344,11 +365,12 @@ internal sealed class WaylandSeatInput
         }
     }
 
-    private void PointerLeft()
+    private void PointerLeft(bool isWindowGone = false)
     {
         _pointerFrame?.PointerLeft();
         _pointerFrame = null;
         _pointerFrameSurface = null;
+        _heldOver = null;
         if (_isWindowDragged)
         {
             // The button is still down, and the drag reports its release.
@@ -356,16 +378,79 @@ internal sealed class WaylandSeatInput
             return;
         }
 
-        // During a move or resize by the compositor the button comes up outside the window, and the window is
-        // never told. WPF must not believe that it is still down.
-        ReleaseButtons(_pointerWindow);
+        if (_pressedWindow != null && !_isPressHandedOver && !isWindowGone)
+        {
+            // GNOME ends the grab of a held button when a popup of this application appears, and the pointer then enters
+            // whatever surface it is over, such as the shadow. That enter comes together with this leave.
+            _pointerWindow = null;
+            _isPressAdrift = true;
+            _connection.Post(() =>
+            {
+                if (_isPressAdrift)
+                {
+                    LosePress();
+                }
+            });
+            return;
+        }
+
+        LosePress();
+    }
+
+    // During a move or resize by the compositor the button comes up outside the window, and the window is
+    // never told. WPF must not believe that it is still down.
+    private void LosePress()
+    {
+        WaylandWindow? window = _pointerWindow ?? _pressedWindow;
         _pointerWindow = null;
         ForgetPress();
+        ReleaseButtons(window);
+    }
+
+    /// <summary>The pointer went to another surface of this application with the button down: the window pressed in
+    /// goes on getting its events, as with the mouse captured.</summary>
+    private bool TryHoldOver(WlSurface surface, WlFixed x, WlFixed y)
+    {
+        WaylandWindowFrame? frame = _connection.FindFrame(surface);
+        if ((_connection.FindWindow(surface) ?? frame?.Window) is not { } window || _pressedWindow == null)
+        {
+            return false;
+        }
+
+        _isPressAdrift = false;
+        _pointerWindow = _pressedWindow;
+        Vector2 pressOrigin = _pressOrigin ?? PositionOf(_pressedWindow);
+        bool isPressedWindow = ReferenceEquals(window, _pressedWindow);
+        Vector2 origin = (isPressedWindow ? pressOrigin : PositionOf(window)) + (frame?.GetOrigin(surface) ?? default);
+        _heldOver = isPressedWindow && frame == null ? null : (surface, origin - pressOrigin, x, y);
+        ApplyCursor(_pointerWindow);
+        MovePointer(x, y);
+        return true;
+    }
+
+    // The button is up, and no enter follows for the surface that the pointer has been over for a while.
+    private void EnterHeldOver((WlSurface Surface, Vector2 Offset, WlFixed X, WlFixed Y)? heldOver, WaylandWindow? goneWindow = null)
+    {
+        if (heldOver is { } over && (goneWindow == null ||
+            !ReferenceEquals(_connection.FindWindow(over.Surface) ?? _connection.FindFrame(over.Surface)?.Window, goneWindow)))
+        {
+            PointerEntered(over.Surface, over.X, over.Y, showCursor: true);
+        }
     }
 
     private void PointerEntered(WlSurface surface, WlFixed x, WlFixed y, bool showCursor)
     {
         _pointerFrameSurface = null;
+        if (_isPressAdrift)
+        {
+            if (TryHoldOver(surface, x, y))
+            {
+                return;
+            }
+
+            LosePress();
+        }
+
         _pointerWindow = _connection.FindWindow(surface);
         if (_pointerWindow != null)
         {
@@ -514,6 +599,7 @@ internal sealed class WaylandSeatInput
             return;
         }
 
+        var heldOver = button == MouseButton.Left && !pressed ? _heldOver : null;
         if (pressed)
         {
             _state = _state with { Buttons = _state.Buttons.Add(button) };
@@ -538,6 +624,7 @@ internal sealed class WaylandSeatInput
         }
 
         Deliver(_pointerWindow, context => context.RaiseButton(button, pressed, time));
+        EnterHeldOver(heldOver);
     }
 
     // linux/input-event-codes.h

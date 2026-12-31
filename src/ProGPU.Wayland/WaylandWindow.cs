@@ -592,12 +592,14 @@ internal sealed class WaylandWindow : IWindow
     internal void BeginMove(uint serial)
     {
         _toplevel?.Move(_connection.Seat!, serial);
+        _connection.Input.HandOverPress();
         _connection.Flush();
     }
 
     internal void BeginResize(uint serial, XdgToplevel.ResizeEdgeEnum edge)
     {
         _toplevel?.Resize(_connection.Seat!, serial, edge);
+        _connection.Input.HandOverPress();
         _connection.Flush();
     }
 
@@ -642,6 +644,7 @@ internal sealed class WaylandWindow : IWindow
         }
 
         _toplevel.Move(_connection.Seat!, serial);
+        _connection.Input.HandOverPress();
         _connection.Flush();
         return true;
     }

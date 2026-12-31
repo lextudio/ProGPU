@@ -115,6 +115,20 @@ internal sealed class WaylandWindowFrame : IDisposable
 
     internal WaylandWindow Window => _window;
 
+    /// <summary>Where one of the frame's surfaces stands, counted from the content's corner.</summary>
+    internal Vector2 GetOrigin(WlSurface surface)
+    {
+        foreach (Side side in _sides)
+        {
+            if (side.Surface.Handle == surface.Handle)
+            {
+                return new Vector2(side.Place.Origin.X, side.Place.Origin.Y);
+            }
+        }
+
+        return default;
+    }
+
     /// <summary>Where the four surfaces stand, counted from the content's corner.</summary>
     internal static Rectangle<int>[] GetSides(Vector2D<int> size, WaylandFrameStyle style)
     {

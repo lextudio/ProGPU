@@ -218,6 +218,7 @@ internal sealed unsafe class WaylandDataDevice
         }
 
         _dragSource = WaylandDragSource.Start(_connection, _manager, _device, pressed, serial, copy, allowedEffects, completed);
+        _connection.Input.HandOverPress();
         return true;
     }
 
