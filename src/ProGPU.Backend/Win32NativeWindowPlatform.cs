@@ -15,6 +15,7 @@ internal sealed partial class Win32NativeWindowPlatform :
     private const int GclStyle = -26;
     private const long CsDropShadow = 0x00020000L;
     private const long WsCaption = 0x00C00000L;
+    private const uint WsMinimize = 0x20000000;
     private const long WsBorder = 0x00800000L;
     private const long WsDlgFrame = 0x00400000L;
     private const long WsThickFrame = 0x00040000L;
@@ -563,6 +564,20 @@ internal sealed partial class Win32NativeWindowPlatform :
 
     private NativeWindowFrameInsets GetFrameInsets()
     {
+        // The rectangles of a minimized window are those of its icon; its frame follows from its styles.
+        if (IsIconic(_hwnd))
+        {
+            var frame = new Rect();
+            return AdjustWindowRectExForDpi(
+                ref frame,
+                unchecked((uint)GetWindowLongPtr(_hwnd, GwlStyle).ToInt64()) & ~WsMinimize,
+                hasMenu: false,
+                unchecked((uint)GetWindowLongPtr(_hwnd, GwlExStyle).ToInt64()),
+                GetDpiForWindow(_hwnd))
+                ? new NativeWindowFrameInsets(-frame.Left, -frame.Top, frame.Right, frame.Bottom)
+                : base.FrameInsets;
+        }
+
         if (!GetWindowRect(_hwnd, out var windowRect) ||
             !GetClientRect(_hwnd, out var clientRect))
         {
@@ -773,6 +788,12 @@ internal sealed partial class Win32NativeWindowPlatform :
     private static extern nint DefWindowProc(nint hwnd, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32.dll")]
+    private static extern bool AdjustWindowRectExForDpi(ref Rect rect, uint style, bool hasMenu, uint extendedStyle, uint dpi);
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll")]
