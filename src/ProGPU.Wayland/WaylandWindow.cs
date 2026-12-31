@@ -43,6 +43,9 @@ internal sealed class WaylandWindow : IWindow
     private readonly bool _isPopup;
     private WaylandWindow? _popupParent;
     private readonly List<WaylandWindow> _popups = new();
+    // Popups that are to be shown and wait for this window to be on the screen.
+    private readonly List<WaylandWindow> _waiting = new();
+    private WaylandWindow? _waitingFor;
     private readonly HashSet<nint> _outputs = new();
     private readonly NativeView _native;
     private readonly long _start = Stopwatch.GetTimestamp();
@@ -159,7 +162,7 @@ internal sealed class WaylandWindow : IWindow
     /// <summary>Names the window a hidden popup belongs to. False when this is no popup, or it is shown.</summary>
     internal bool SetPopupParent(WaylandWindow? parent)
     {
-        if (!_isPopup || _xdgSurface != null || ReferenceEquals(parent, this) || parent is { _disposed: true })
+        if (!_isPopup || _xdgSurface != null || _waitingFor != null || ReferenceEquals(parent, this) || parent is { _disposed: true })
         {
             return false;
         }
@@ -215,6 +218,16 @@ internal sealed class WaylandWindow : IWindow
     /// </summary>
     private void Map()
     {
+        // A popup that hangs on a popup which is not on the screen yet ends the connection when its parent gets its first
+        // content. Until then the window stays without a role; the parent shows it (FrameListener) or takes it along (Unmap).
+        WaylandWindow? parent = _isPopup ? _popupParent : OwnerAsPopupParent();
+        if (parent != null && MustWaitForParent(parent._waitingFor != null, parent._popup != null, parent._wasShown))
+        {
+            _waitingFor = parent;
+            parent._waiting.Add(this);
+            return;
+        }
+
         foreach (int milliseconds in s_popupConfigureLimits)
         {
             if (TryMap(TimeSpan.FromMilliseconds(milliseconds)))
@@ -232,6 +245,18 @@ internal sealed class WaylandWindow : IWindow
 
         _visible = false;
     }
+
+    internal static bool MustWaitForParent(bool parentWaits, bool parentIsPopup, bool parentWasShown) =>
+        parentWaits || (parentIsPopup && !parentWasShown);
+
+    /// <summary>The owner, where a window that is no popup by itself is to be shown as a popup of it.</summary>
+    /// <remarks>
+    /// Such a window belongs to a place in its owner: the completion list of an editor, the targets that show where a
+    /// window can be docked. The compositor puts only a popup there.
+    /// </remarks>
+    private WaylandWindow? OwnerAsPopupParent() =>
+        IsNonActivating && _border == WindowBorder.Hidden && _owner is { } owner &&
+        (owner._xdgSurface != null || owner._waitingFor != null) ? owner : null;
 
     private bool TryMap(TimeSpan popupLimit)
     {
@@ -251,9 +276,7 @@ internal sealed class WaylandWindow : IWindow
         _xdgSurface = _connection.WmBase!.GetXdgSurface(_surface, new XdgSurfaceListener(this));
         if (!_isPopup)
         {
-            // Such a window belongs to a place in its owner: the completion list of an editor, the targets that show
-            // where a window can be docked. The compositor puts only a popup there.
-            _popupParent = IsNonActivating && _border == WindowBorder.Hidden && _owner?._xdgSurface != null ? _owner : null;
+            _popupParent = OwnerAsPopupParent();
             _coversOwner = _popupParent != null && _connection.Input.TryGetPressSerial(out _);
         }
 
@@ -347,6 +370,15 @@ internal sealed class WaylandWindow : IWindow
 
     private void Unmap(bool surfaceStays = true)
     {
+        _waitingFor?._waiting.Remove(this);
+        _waitingFor = null;
+        while (_waiting.Count > 0)
+        {
+            WaylandWindow waiting = _waiting[^1];
+            waiting._visible = false;
+            waiting.Unmap();
+        }
+
         // The compositor requires a popup to go before the window it belongs to.
         while (_popups.Count > 0)
         {
@@ -1413,6 +1445,33 @@ internal sealed class WaylandWindow : IWindow
         }
     }
 
+    private void MapWaiting()
+    {
+        foreach (WaylandWindow popup in _waiting)
+        {
+            popup._waitingFor = null;
+            // Not from inside an event handler or a wait for the compositor.
+            _connection.Post(() =>
+            {
+                if (popup._disposed || !popup._visible || popup._xdgSurface != null || popup._waitingFor != null)
+                {
+                    return;
+                }
+
+                if (!_wasShown)
+                {
+                    // The parent left the screen in between.
+                    popup._visible = false;
+                    return;
+                }
+
+                popup.Map();
+            });
+        }
+
+        _waiting.Clear();
+    }
+
     private sealed class FrameListener(WaylandWindow window) : WlCallback.Listener
     {
         protected override void Done(WlCallback eventSender, uint callbackData)
@@ -1430,6 +1489,8 @@ internal sealed class WaylandWindow : IWindow
                 {
                     popup.RenderMissed();
                 }
+
+                window.MapWaiting();
             }
 
             if (window._connection.GetRefreshPeriod(window._outputs) is { } period)

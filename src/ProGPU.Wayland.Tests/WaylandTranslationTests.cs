@@ -7,6 +7,16 @@ namespace ProGPU.Wayland.Tests;
 public sealed class WaylandTranslationTests
 {
     [Theory]
+    // The parent is a toplevel, or a popup on the screen: map at once.
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, true, false)]
+    // A popup parent that was not shown yet, or one that waits itself: wait.
+    [InlineData(false, true, false, true)]
+    [InlineData(true, false, false, true)]
+    public void APopupWaitsForAParentThatIsNotOnTheScreen(bool waits, bool popup, bool shown, bool expected) =>
+        Assert.Equal(expected, WaylandWindow.MustWaitForParent(waits, popup, shown));
+
+    [Theory]
     // evdev code, the key's symbol without modifiers, expected key.
     [InlineData(30u, (uint)'a', Key.A)]
     // AZERTY: the key in the place of Q types "a", the one of M a comma, the one of 1 an ampersand.
