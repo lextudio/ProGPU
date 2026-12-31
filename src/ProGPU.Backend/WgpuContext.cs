@@ -288,6 +288,8 @@ public unsafe class WgpuContext : IDisposable
     private long _queueSubmissionCount;
     private long _drainedQueueSubmissionCount;
     private long _polledQueueSubmissionCount;
+    private readonly SubmittedFrameTracker _submittedFrames = new();
+    private nint _queueWorkDoneAddress;
     private long _textureContentVersion;
     private int _maximumDeferredQueueSubmissions =
         DefaultMaximumDeferredQueueSubmissions;
@@ -2664,8 +2666,10 @@ public unsafe class WgpuContext : IDisposable
                 Device != null &&
                 !_isDisposed)
             {
-                _ = PollNativeDeviceCore(wait);
-                if (wait)
+                // An empty queue is drained however the poll was asked for. Ignoring
+                // that made cleanup block every MaximumDeferredQueueSubmissions
+                // submissions, also on a device that keeps up.
+                if (PollNativeDeviceCore(wait) || wait)
                 {
                     MarkSubmittedWorkDrained();
                 }
@@ -2714,10 +2718,85 @@ public unsafe class WgpuContext : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Tells whether a host may start another frame without waiting for the device. False means that
+    /// this many presented frames are still unfinished: keep the request and ask again later. Never blocks.
+    /// </summary>
+    public bool CanStartFrame(int maximumUnfinishedFrames)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumUnfinishedFrames);
+        lock (RenderLock)
+        {
+            // Device loss and borrowed devices have their own recovery in the host.
+            if (BackendKind != WgpuBackendKind.SilkNative || Device == null || _isDisposed || IsDeviceLost ||
+                _submittedFrames.UnfinishedFrames < maximumUnfinishedFrames)
+            {
+                return true;
+            }
+
+            PollDevice(wait: false);
+            return _submittedFrames.UnfinishedFrames < maximumUnfinishedFrames;
+        }
+    }
+
+    /// <summary>
+    /// Counts a presented frame until the device has finished it. Call it directly after the present.
+    /// </summary>
+    public void TrackPresentedFrame()
+    {
+        lock (RenderLock)
+        {
+            if (BackendKind != WgpuBackendKind.SilkNative || Device == null || Queue == null || _isDisposed || IsDeviceLost)
+            {
+                return;
+            }
+
+            if (_queueWorkDoneAddress == 0)
+            {
+                _queueWorkDoneAddress = Wgpu.Context.GetProcAddress("wgpuQueueOnSubmittedWorkDone");
+            }
+
+            var mark = new PresentedFrameMark(new WeakReference<WgpuContext>(this), _submittedFrames.Submit(),
+                Volatile.Read(ref _queueSubmissionCount));
+            // Freed by the callback, which the device calls from a poll.
+            var handle = GCHandle.Alloc(mark);
+            ((delegate* unmanaged[Cdecl]<Queue*, delegate* unmanaged[Cdecl]<QueueWorkDoneStatus, void*, void>, void*, void>)
+                _queueWorkDoneAddress)(Queue, &OnPresentedFrameDone, (void*)GCHandle.ToIntPtr(handle));
+        }
+    }
+
+    private sealed record PresentedFrameMark(WeakReference<WgpuContext> Context, long Frame, long Submissions);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPresentedFrameDone(QueueWorkDoneStatus status, void* userData)
+    {
+        var handle = GCHandle.FromIntPtr((nint)userData);
+        var mark = (PresentedFrameMark)handle.Target!;
+        handle.Free();
+        if (!mark.Context.TryGetTarget(out WgpuContext? context))
+        {
+            return;
+        }
+
+        // Reentrant in a poll of this context; another context of the same device polls under the same lock.
+        lock (context.RenderLock)
+        {
+            // A failed status also ends the frame; what failed is reported as device loss.
+            context._submittedFrames.Complete(mark.Frame, mark.Submissions);
+            if (status == QueueWorkDoneStatus.Success)
+            {
+                // Resource cleanup waits for what is old, not for an empty queue.
+                Volatile.Write(ref context._drainedQueueSubmissionCount,
+                    Math.Max(Volatile.Read(ref context._drainedQueueSubmissionCount), mark.Submissions));
+            }
+        }
+    }
+
     private void MarkSubmittedWorkDrained()
     {
         long submittedQueueWork =
             Volatile.Read(ref _queueSubmissionCount);
+        _submittedFrames.CompleteAll(submittedQueueWork);
         Volatile.Write(
             ref _drainedQueueSubmissionCount,
             submittedQueueWork);
