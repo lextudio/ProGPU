@@ -726,8 +726,13 @@ internal sealed class WaylandWindow : IWindow
         WaylandWindow parent = _popupParent!;
         // From the place that was asked for: a popup that was put on the other side of its target and grows there would
         // cover the target if the place it was given counted.
-        int x = _askedPosition.X - parent._position.X;
-        int y = _askedPosition.Y - parent._position.Y;
+        Vector2D<int> place = _askedPosition - parent._position;
+        if (!_isPopup)
+        {
+            place = WaylandPopupAxis.BringToParent(place, _size, parent._size);
+        }
+
+        (int x, int y) = (place.X, place.Y);
         var horizontal = WaylandPopupAxis.Place(
             x, _size.X, _targetStart.X - parent._position.X, _targetEnd.X - parent._position.X, parent._size.X);
         var vertical = WaylandPopupAxis.Place(

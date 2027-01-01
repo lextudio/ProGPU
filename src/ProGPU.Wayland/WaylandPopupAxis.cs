@@ -1,4 +1,5 @@
 using System;
+using Silk.NET.Maths;
 
 namespace ProGPU.Wayland;
 
@@ -18,6 +19,22 @@ internal readonly record struct WaylandPopupAxis(
     // A popup's window is larger than what it shows: themes leave room for a shadow, so a popup that stands beside
     // its target still overlaps it by that much.
     private const int ShadowMargin = 20;
+
+    /// <summary>
+    /// Moves a popup that lies apart from its parent, such as a notification in a corner of the screen, to the nearest place
+    /// within it. xdg_popup requires a popup to overlap its parent or to touch one of its edges, and Mutter closes one that
+    /// does not. Another place is left as it is.
+    /// </summary>
+    /// <param name="position">Counted from the parent's content. The title bar above it does not count for Mutter.</param>
+    internal static Vector2D<int> BringToParent(Vector2D<int> position, Vector2D<int> size, Vector2D<int> parentSize)
+    {
+        Vector2D<int> end = position + size;
+        bool touches = position.X <= parentSize.X && end.X >= 0 && position.Y <= parentSize.Y && end.Y >= 0;
+        bool isBeside = (position.X < parentSize.X && end.X > 0) || (position.Y < parentSize.Y && end.Y > 0);
+        return touches && isBeside ? position : new(
+            Math.Clamp(position.X, 0, Math.Max(0, parentSize.X - size.X)),
+            Math.Clamp(position.Y, 0, Math.Max(0, parentSize.Y - size.Y)));
+    }
 
     internal static WaylandPopupAxis Place(int position, int length, int targetStart, int targetEnd, int parentLength)
     {

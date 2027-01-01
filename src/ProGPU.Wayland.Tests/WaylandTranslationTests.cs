@@ -110,4 +110,18 @@ public sealed class WaylandTranslationTests
         Assert.InRange(axis.AnchorStart, 0, parentLength - 1);
         Assert.InRange(axis.AnchorStart + axis.AnchorLength, 1, parentLength);
     }
+
+    [Theory]
+    [InlineData(300, 200, 250, 204, 300, 200)] // a completion list, a docking target
+    [InlineData(700, 500, 250, 204, 700, 500)] // it reaches out of the window
+    [InlineData(800, 100, 100, 100, 800, 100)] // beside the window, touching it
+    [InlineData(800, 600, 100, 100, 700, 500)] // only the corners touch
+    [InlineData(1500, 900, 300, 80, 500, 520)] // a notification in a corner of the screen
+    [InlineData(-400, 200, 300, 80, 0, 200)]
+    [InlineData(380, -22, 40, 14, 380, 0)] // within the title bar
+    [InlineData(100, 900, 1000, 80, 0, 520)] // wider than the window
+    public void AWindowApartFromItsOwnerIsBroughtToTheNearestPlaceWithinIt(
+        int x, int y, int width, int height, int expectedX, int expectedY) =>
+        Assert.Equal(new Silk.NET.Maths.Vector2D<int>(expectedX, expectedY),
+            WaylandPopupAxis.BringToParent(new(x, y), new(width, height), new(800, 600)));
 }
