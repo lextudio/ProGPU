@@ -696,7 +696,10 @@ internal sealed class WaylandWindow : IWindow
     /// <summary>Asks the compositor to give the window the keyboard. It may refuse.</summary>
     public void Focus()
     {
-        if (_toplevel == null || _pending.Activated || _connection.Activation == null)
+        // The keyboard may have come already, with the click that is being handled, and the word that the window is active not
+        // yet. GNOME raises an activated window again, and that puts its other windows over a menu that was opened meanwhile.
+        if (_toplevel == null || _pending.Activated || ReferenceEquals(_connection.Input.KeyboardWindow, this) ||
+            _connection.Activation == null)
         {
             return;
         }
