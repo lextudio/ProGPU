@@ -119,6 +119,7 @@ public unsafe partial class Compositor
             Type = drawCall.Type;
             IsSolidRect = drawCall.IsSolidRect;
             IsSolidRounded = drawCall.IsSolidRounded;
+            IsGradientRect = drawCall.IsGradientRect;
             IndexStart = drawCall.IndexStart - indexBase;
             IndexCount = drawCall.IndexCount;
             Texture = drawCall.Texture;
@@ -134,6 +135,7 @@ public unsafe partial class Compositor
         internal DrawCallType Type { get; }
         internal bool IsSolidRect { get; }
         internal bool IsSolidRounded { get; }
+        internal bool IsGradientRect { get; }
         internal uint IndexStart { get; }
         internal uint IndexCount { get; }
         internal GpuTexture? Texture { get; }
@@ -152,6 +154,7 @@ public unsafe partial class Compositor
                 Type = Type,
                 IsSolidRect = IsSolidRect,
                 IsSolidRounded = IsSolidRounded,
+                IsGradientRect = IsGradientRect,
                 IndexStart = IndexStart + indexBase,
                 IndexCount = IndexCount,
                 Texture = Texture,
@@ -1290,6 +1293,7 @@ public unsafe partial class Compositor
             previous.IndexStart + previous.IndexCount != indexStart ||
             previous.IsSolidRect != current.IsSolidRect ||
             previous.IsSolidRounded != current.IsSolidRounded ||
+            previous.IsGradientRect != current.IsGradientRect ||
             previous.ClipRect != current.ClipRect ||
             previous.MaskTexture != null ||
             previous.BlendMode != current.BlendMode)
@@ -1318,6 +1322,7 @@ public unsafe partial class Compositor
             previous.IndexStart + previous.IndexCount != current.IndexStart ||
             previous.IsSolidRect != current.IsSolidRect ||
             previous.IsSolidRounded != current.IsSolidRounded ||
+            previous.IsGradientRect != current.IsGradientRect ||
             previous.ClipRect != current.ClipRect ||
             !ReferenceEquals(previous.MaskTexture, current.MaskTexture) ||
             previous.BlendMode != current.BlendMode)

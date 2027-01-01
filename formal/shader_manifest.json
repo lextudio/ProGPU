@@ -1,7 +1,7 @@
 {
   "suite": "ProGpuLean",
-  "totalShaders": 136,
-  "fileShaders": 134,
+  "totalShaders": 137,
+  "fileShaders": 135,
   "inlineShaders": 2,
   "shaders": [
     {
@@ -1120,6 +1120,29 @@
       ],
       "maxWorkgroupInvocations": 0,
       "entryPoints": 25,
+      "primaryLaw": "ProGpuLean.Src.ProGPUBackend.ShadersPart04.gradient_spread_in_unit"
+    },
+    {
+      "path": "src/ProGPU.Backend/Shaders/VectorGradientRect.wgsl",
+      "kind": "file",
+      "language": "wgsl",
+      "family": "vector_path",
+      "bindGroups": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "maxWorkgroupInvocations": 0,
+      "entryPoints": 2,
       "primaryLaw": "ProGpuLean.Src.ProGPUBackend.ShadersPart04.gradient_spread_in_unit"
     },
     {

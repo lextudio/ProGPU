@@ -89,6 +89,8 @@ public static class Shaders
     public static string NativeTextClipShader => NativeFastShaders.TextClip;
     public static string TextUprightShader => NativeFastShaders.TextUpright;
     public static string NativeVectorSolidRectShader => NativeFastShaders.VectorSolidRect;
+    /// <summary>Filled rectangles with a linear gradient, as <see cref="VectorShader"/> draws them without a mask.</summary>
+    public static string VectorGradientRectShader => VectorGradientRectSource.Value;
     public static string NativeVectorSolidBoxFamilyShader => NativeFastShaders.VectorSolidBoxFamily;
     public static string NativeTextureRetainedUnmaskedShader => NativeFastShaders.TextureRetainedUnmasked;
     public static string NativeTextureRetainedClipShader => NativeFastShaders.TextureRetainedClip;
@@ -127,6 +129,15 @@ public static class Shaders
 
         internal static readonly string RayTracingPipelineReorder =
             ShaderResource.Load(typeof(Shaders), "RayTracingPipelineReorder.wgsl");
+    }
+
+    private static class VectorGradientRectSource
+    {
+        static VectorGradientRectSource() { }
+
+        internal static readonly string Value = string.Concat(
+            ShaderResource.Load(typeof(Shaders), "RegisteredMaterialCommon.wgsl"), "\n",
+            ShaderResource.Load(typeof(Shaders), "VectorGradientRect.wgsl"));
     }
 
     private static class NativeFastShaders

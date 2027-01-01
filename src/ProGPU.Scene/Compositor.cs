@@ -1591,6 +1591,7 @@ public unsafe partial class Compositor : IDisposable
         public DrawCallType Type;
         public bool IsSolidRect;
         public bool IsSolidRounded;
+        public bool IsGradientRect;
         public uint IndexStart;
         public uint IndexCount;
         public GpuTexture? Texture;
@@ -1769,6 +1770,7 @@ public unsafe partial class Compositor : IDisposable
         None,
         Vector,
         SolidRect,
+        GradientRect,
         SolidRounded,
         Text
     }
@@ -7224,7 +7226,8 @@ SceneStateUploadComplete:
             (!hasFill || cmd.Brush is SolidColorBrush) &&
             (!hasStroke || cmd.Pen!.Brush is SolidColorBrush) &&
             (!hasStroke || (!stroke.IsHairline && !stroke.IsFixedDevice));
-        SwitchBatch(useSolidRectPipeline ? BatchType.SolidRect : BatchType.Vector);
+        bool useGradientRectPipeline = !useSolidRectPipeline && !stroke.IsValid && UsesGradientRectPipeline(cmd, transform);
+        SwitchBatch(useSolidRectPipeline ? BatchType.SolidRect : useGradientRectPipeline ? BatchType.GradientRect : BatchType.Vector);
         int startIndex = _vectorVerticesList.Count;
         var r = cmd.Rect;
         float wHalf = r.Width / 2f;
@@ -15824,7 +15827,12 @@ CompilePathStroke:
         CommitPendingVectorDrawCall(isSolidRect: false, isSolidRounded: true);
     }
 
-    private void CommitPendingVectorDrawCall(bool isSolidRect, bool isSolidRounded)
+    private void CommitPendingGradientRectDrawCall()
+    {
+        CommitPendingVectorDrawCall(isSolidRect: false, isSolidRounded: false, isGradientRect: true);
+    }
+
+    private void CommitPendingVectorDrawCall(bool isSolidRect, bool isSolidRounded, bool isGradientRect = false)
     {
         uint vecCount = (uint)_vectorIndicesList.Count - _pendingVectorStart;
         if (vecCount > 0)
@@ -15835,6 +15843,7 @@ CompilePathStroke:
                 Type = DrawCallType.Vector,
                 IsSolidRect = isSolidRect,
                 IsSolidRounded = isSolidRounded,
+                IsGradientRect = isGradientRect,
                 IndexStart = _pendingVectorStart,
                 IndexCount = vecCount,
                 ClipRect = _activeClipRect,
@@ -15877,6 +15886,10 @@ CompilePathStroke:
         {
             CommitPendingSolidRectDrawCall();
         }
+        else if (_currentBatchType == BatchType.GradientRect)
+        {
+            CommitPendingGradientRectDrawCall();
+        }
         else if (_currentBatchType == BatchType.SolidRounded)
         {
             CommitPendingSolidRoundedDrawCall();
@@ -15898,6 +15911,10 @@ CompilePathStroke:
         else if (_currentBatchType == BatchType.SolidRect)
         {
             CommitPendingSolidRectDrawCall();
+        }
+        else if (_currentBatchType == BatchType.GradientRect)
+        {
+            CommitPendingGradientRectDrawCall();
         }
         else if (_currentBatchType == BatchType.SolidRounded)
         {
@@ -22120,7 +22137,7 @@ CompilePathStroke:
 
     // 0 is the whole general shader, which static buffers and extensions draw with, too.
     private byte GetVectorPipelineKind(in CompositorDrawCall drawCall) =>
-        drawCall.IsSolidRounded ? (byte)2 : drawCall.IsSolidRect ? (byte)1 :
+        drawCall.IsSolidRounded ? (byte)2 : drawCall.IsSolidRect ? (byte)1 : drawCall.IsGradientRect ? GradientRectPipelineKind :
         GetVectorShaderFeatures() is var features && features != VectorShaderFeatures.All ? (byte)(3 + (byte)features) : (byte)0;
 
     private RenderPipeline* GetSolidRectPipeline(
@@ -22347,6 +22364,8 @@ CompilePathStroke:
                 isOffscreen,
                 overrideFormat,
                 hasMask),
+            GradientRectPipelineKind when !hasMask && !overrideFormat.HasValue && !BlendModeRequiresPremultipliedSource(drawCall.BlendMode) =>
+                GetGradientRectPipeline(drawCall.BlendMode, isOffscreen),
             _ => GetPipeline(
                 DrawCallType.Vector,
                 drawCall.BlendMode,
@@ -24123,7 +24142,7 @@ CompilePathStroke:
         entries[2] = new BindGroupLayoutEntry
         {
             Binding = 2,
-            Visibility = ShaderStage.Fragment,
+            Visibility = ShaderStage.Vertex | ShaderStage.Fragment,
             Buffer = new BufferBindingLayout
             {
                 Type = BufferBindingType.ReadOnlyStorage,

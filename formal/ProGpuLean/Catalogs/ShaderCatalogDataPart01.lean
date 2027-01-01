@@ -60,6 +60,7 @@ def shaderChunk2 : List ShaderCatalogEntry := [
 def shaderChunk3 : List ShaderCatalogEntry := [
   ⟨"src/ProGPU.Backend/Shaders/TextureLayerCompositor.wgsl", false, .blendColor, 0, 0, 2, "ProGpuLean.Src.ProGPUBackend.ShadersPart01.clamped_premul_always_valid"⟩,
   ⟨"src/ProGPU.Backend/Shaders/Vector.wgsl", false, .vectorPath, 2, 0, 25, "ProGpuLean.Src.ProGPUBackend.ShadersPart04.gradient_spread_in_unit"⟩,
+  ⟨"src/ProGPU.Backend/Shaders/VectorGradientRect.wgsl", false, .vectorPath, 0, 0, 2, "ProGpuLean.Src.ProGPUBackend.ShadersPart04.gradient_spread_in_unit"⟩,
   ⟨"src/ProGPU.Browser/Shaders/BrowserMediaComposition.wgsl", false, .textureMediaCharts, 0, 0, 2, "ProGpuLean.Src.ProGPUBrowser.RootPart01.browser_media_composition_premul_valid"⟩,
   ⟨"src/ProGPU.Browser/Shaders/BrowserSmoke.wgsl", false, .textureMediaCharts, 0, 0, 2, "ProGpuLean.Src.ProGPUBrowser.RootPart01.browser_media_composition_premul_valid"⟩,
   ⟨"src/ProGPU.Compute/Shaders/ArithmeticComposite.wgsl", false, .blendColor, 0, 256, 1, "ProGpuLean.Src.ProGPUCompute.ShadersPart01.arithmetic_composite_enforces_premul"⟩,
