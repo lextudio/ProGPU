@@ -68,6 +68,8 @@ internal sealed class WaylandWindow : IWindow
     private bool _coversOwner;
 
     private Vector2D<int> _position;
+    // The place that was asked for; the compositor may have put a popup elsewhere.
+    private Vector2D<int> _askedPosition;
     private Vector2D<int> _size;
     private Vector2D<int> _restoredSize;
     private Vector2D<int> _reportedSize;
@@ -105,7 +107,7 @@ internal sealed class WaylandWindow : IWindow
         _isPopup = isPopup || popupParent != null;
         _title = options.Title ?? string.Empty;
         _size = _restoredSize = new(Math.Max(1, options.Size.X), Math.Max(1, options.Size.Y));
-        _position = options.Position;
+        _position = _askedPosition = options.Position;
         _state = options.WindowState;
         _border = options.WindowBorder;
         _visible = options.IsVisible;
@@ -686,7 +688,7 @@ internal sealed class WaylandWindow : IWindow
     {
         if (position != _position)
         {
-            _position = position;
+            _position = _askedPosition = position;
             _connection.Post(() => { if (!_disposed) Move?.Invoke(position); });
         }
     }
@@ -719,8 +721,10 @@ internal sealed class WaylandWindow : IWindow
     private XdgPositioner CreatePositioner()
     {
         WaylandWindow parent = _popupParent!;
-        int x = _position.X - parent._position.X;
-        int y = _position.Y - parent._position.Y;
+        // From the place that was asked for: a popup that was put on the other side of its target and grows there would
+        // cover the target if the place it was given counted.
+        int x = _askedPosition.X - parent._position.X;
+        int y = _askedPosition.Y - parent._position.Y;
         var horizontal = WaylandPopupAxis.Place(
             x, _size.X, _targetStart.X - parent._position.X, _targetEnd.X - parent._position.X, parent._size.X);
         var vertical = WaylandPopupAxis.Place(
@@ -1028,6 +1032,7 @@ internal sealed class WaylandWindow : IWindow
         get => _position;
         set
         {
+            _askedPosition = value;
             if (_position == value)
             {
                 return;
