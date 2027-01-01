@@ -378,6 +378,7 @@ internal sealed class WaylandSeatInput
             return;
         }
 
+        WaylandWindow? left = isWindowGone ? null : _pointerWindow;
         if (_pressedWindow != null && !_isPressHandedOver && !isWindowGone)
         {
             // GNOME ends the grab of a held button when a popup of this application appears, and the pointer then enters
@@ -389,12 +390,15 @@ internal sealed class WaylandSeatInput
                 if (_isPressAdrift)
                 {
                     LosePress();
+                    Deliver(left, context => context.RaiseLeft());
                 }
             });
             return;
         }
 
         LosePress();
+        // After the release: that one still has a place inside the window.
+        Deliver(left, context => context.RaiseLeft());
     }
 
     // During a move or resize by the compositor the button comes up outside the window, and the window is
@@ -965,6 +969,7 @@ internal sealed class WaylandInputContext : IInputContext
     public event Action<IInputDevice, bool>? ConnectionChanged { add { } remove { } }
 
     internal void RaiseMove(Vector2 position) => _mouse.RaiseMove(position);
+    internal void RaiseLeft() => _mouse.RaiseLeft();
     internal void RaiseButton(MouseButton button, bool pressed, int? time) => _mouse.RaiseButton(button, pressed, time);
     internal void RaiseScroll(Vector2 steps) => _mouse.RaiseScroll(steps);
     internal void RaiseKey(Key key, int scanCode, bool pressed) => _keyboard.RaiseKey(key, scanCode, pressed);
@@ -972,7 +977,7 @@ internal sealed class WaylandInputContext : IInputContext
 
     public void Dispose() => _seat.ReleaseContext(this);
 
-    private sealed class WaylandMouse(WaylandSeatInput seat, WaylandCursor cursor) : IMouse, ITimedMouse
+    private sealed class WaylandMouse(WaylandSeatInput seat, WaylandCursor cursor) : IMouse, ITimedMouse, ILeavingMouse
     {
         private static readonly MouseButton[] s_buttons =
             [MouseButton.Left, MouseButton.Right, MouseButton.Middle, MouseButton.Button4, MouseButton.Button5];
@@ -999,6 +1004,10 @@ internal sealed class WaylandInputContext : IInputContext
         // WPF counts clicks itself.
         public event Action<IMouse, MouseButton, Vector2>? Click { add { } remove { } }
         public event Action<IMouse, MouseButton, Vector2>? DoubleClick { add { } remove { } }
+
+        public event Action? Left;
+
+        internal void RaiseLeft() => Left?.Invoke();
 
         internal void RaiseMove(Vector2 position)
         {

@@ -1,5 +1,11 @@
 namespace ProGPU.Wayland;
 
+/// <summary>A mouse that tells when the pointer has left its window.</summary>
+internal interface ILeavingMouse
+{
+    event Action? Left;
+}
+
 /// <summary>A mouse that knows when the button event it is raising took place.</summary>
 internal interface ITimedMouse
 {
