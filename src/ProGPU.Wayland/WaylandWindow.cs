@@ -7,6 +7,7 @@ using NWayland.Protocols.Viewporter;
 using NWayland.Protocols.Wayland;
 using NWayland.Protocols.XdgActivationV1;
 using NWayland.Protocols.XdgDecorationUnstableV1;
+using NWayland.Protocols.XdgDialogV1;
 using NWayland.Protocols.XdgShell;
 using NWayland.Protocols.XdgToplevelIconV1;
 using LeXtudio.UI.Hosting;
@@ -65,6 +66,8 @@ internal sealed class WaylandWindow : IWindow
     private bool _compositorMinimizes = true;
     private bool _compositorMaximizes = true;
     private WaylandWindow? _owner;
+    private XdgDialogV1? _dialog;
+    private bool _isModal;
     private bool _coversOwner;
 
     private Vector2D<int> _position;
@@ -303,6 +306,7 @@ internal sealed class WaylandWindow : IWindow
             ApplySizeLimits();
             ApplyIcon();
             ApplyParent();
+            ApplyModal();
             if (_state == WindowState.Maximized)
             {
                 _toplevel.SetMaximized();
@@ -406,6 +410,9 @@ internal sealed class WaylandWindow : IWindow
         _connection.Input.ForgetWindow(this);
         _frame?.Dispose();
         _frame = null;
+        _dialog?.Destroy();
+        _dialog = null;
+        _isModal = false;
         _decoration?.Destroy();
         _decoration = null;
         _popup?.Destroy();
@@ -462,6 +469,28 @@ internal sealed class WaylandWindow : IWindow
 
         _owner = owner;
         ApplyParent();
+        ApplyModal();
+    }
+
+    /// <summary>
+    /// Tells the compositor that this window is modal for its owner, until it is hidden. The compositor then gives the keyboard
+    /// to it when the owner is clicked. Without xdg_wm_dialog_v1 the window only stays above its owner.
+    /// </summary>
+    internal void SetModal()
+    {
+        _isModal = true;
+        ApplyModal();
+    }
+
+    private void ApplyModal()
+    {
+        if (!_isModal || _toplevel == null || _owner == null || _dialog != null)
+        {
+            return;
+        }
+
+        _dialog = _connection.Dialogs?.GetXdgDialog(_toplevel, null!, null);
+        _dialog?.SetModal();
     }
 
     private void ApplyParent()
